@@ -57,13 +57,21 @@ function parseLeadershipRole(val: unknown, divisionId: string): LeadershipRole {
   return '';
 }
 
+const LEGACY_SAMPLE_IDS = new Set(['s1', 's2', 's3', 's4']);
+const LEGACY_SAMPLE_NAMES = new Set([
+  'นายสมชาย สายชล',
+  'นางสาวกานดา พัฒนา',
+  'นายธนกฤต วงศ์สวัสดิ์',
+  'นางสาวพิมพ์ชนก ศรีสุข',
+]);
+
 function loadInitialStaff(validDivisionIds: Set<string>): StaffMember[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_STAFF;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed
+      const normalized = parsed
         .filter(
           (item): item is Record<string, unknown> =>
             Boolean(item) &&
@@ -88,6 +96,18 @@ function loadInitialStaff(validDivisionIds: Set<string>): StaffMember[] {
                 : '',
           };
         });
+
+      const isOnlyLegacySample =
+        normalized.length > 0 &&
+        normalized.length <= LEGACY_SAMPLE_IDS.size &&
+        normalized.every(
+          (item) => LEGACY_SAMPLE_IDS.has(item.id) && LEGACY_SAMPLE_NAMES.has(item.name)
+        );
+      if (isOnlyLegacySample) {
+        return INITIAL_STAFF;
+      }
+
+      return normalized;
     }
     return INITIAL_STAFF;
   } catch {

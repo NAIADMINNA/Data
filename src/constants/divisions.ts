@@ -1,4 +1,5 @@
-import { Division, LeadershipRole, StaffMember } from '../types';
+import { Division, LeadershipRole } from '../types';
+export { INITIAL_STAFF } from '../data/initialStaff';
 
 export const STORAGE_KEY = 'doe_staff_division_assignment_v1';
 export const DIVISIONS_STORAGE_KEY = 'doe_staff_divisions_v1';
@@ -18,6 +19,7 @@ export const DIVISIONS: Division[] = [
 export const STAFF_TYPE_OPTIONS = [
   'ข้าราชการ',
   'พนักงานราชการ',
+  'พนักงานกองทุน',
   'ลูกจ้างประจำ',
   'ลูกจ้างชั่วคราว',
   'จ้างเหมาบริการ',
@@ -40,13 +42,6 @@ export function getLeadershipRank(leadershipRole?: LeadershipRole): number {
   return 2;
 }
 
-export const INITIAL_STAFF: StaffMember[] = [
-  { id: 's1', name: 'นายสมชาย สายชล', role: 'นักวิชาการแรงงานชำนาญการ', staffType: 'ข้าราชการ', divisionId: 'unassigned' },
-  { id: 's2', name: 'นางสาวกานดา พัฒนา', role: 'เจ้าพนักงานแรงงานปฏิบัติงาน', staffType: 'ข้าราชการ', divisionId: 'unassigned' },
-  { id: 's3', name: 'นายธนกฤต วงศ์สวัสดิ์', role: 'นักวิชาการแรงงานปฏิบัติการ', staffType: 'ข้าราชการ', divisionId: 'div_3' },
-  { id: 's4', name: 'นางสาวพิมพ์ชนก ศรีสุข', role: 'นักจัดการงานทั่วไป', staffType: 'พนักงานราชการ', divisionId: 'div_2' },
-];
-
 export function formatDivisionOptionLabel(div: Division, shortPool = false): string {
   if (div.isPool) {
     return shortPool ? 'รอจัดสรร' : div.name;
@@ -55,6 +50,10 @@ export function formatDivisionOptionLabel(div: Division, shortPool = false): str
 }
 
 const THAI_PREFIXES = [
+  'ว่าที่ร้อยเอกหญิง',
+  'ว่าที่ร้อยเอก',
+  'ว่าที่ร้อยโทหญิง',
+  'ว่าที่ร้อยโท',
   'ว่าที่ร้อยตรีหญิง',
   'ว่าที่ร้อยตรี',
   'ว่าที่ ร.ต.หญิง',
