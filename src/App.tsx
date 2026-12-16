@@ -3,16 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CheckCircle2,
   CloudUpload,
   Download,
   ExternalLink,
   FileSpreadsheet,
   Loader2,
-  LogOut,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -21,127 +20,157 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { AppsScriptModal } from './components/AppsScriptModal';
 import { BoardView } from './components/BoardView';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { DivisionModal } from './components/DivisionModal';
-import { GoogleSheetsModal } from './components/GoogleSheetsModal';
-import {
-  PendingSheetMutation,
-  SheetSyncConfirmModal,
-} from './components/SheetSyncConfirmModal';
-import { SignedOutLanding } from './components/SignedOutLanding';
 import { StaffModal } from './components/StaffModal';
 import { TableView } from './components/TableView';
 import { ToastContainer } from './components/ToastContainer';
 import { WorkLocationModal } from './components/WorkLocationModal';
 import {
   DIVISIONS,
+  DIVISIONS_STORAGE_KEY,
   formatDivisionOptionLabel,
   INITIAL_STAFF,
+  STORAGE_KEY,
 } from './constants/divisions';
 import {
-  clearAccessToken,
-  getAccessToken,
-  googleSignIn,
-  initAuth,
-  logout,
-} from './services/googleAuth';
-import {
-  computeChangeSummary,
-  createWorkspaceSpreadsheet,
-  getSavedSpreadsheetId,
-  loadWorkspaceFromSheet,
-  saveSpreadsheetId,
-  saveWorkspaceToSheet,
-  SheetsApiError,
-  SpreadsheetMeta,
-} from './services/googleSheets';
+  getConfiguredWebAppUrl,
+  loadFromAppsScript,
+  saveConfiguredWebAppUrl,
+  saveToAppsScript,
+  SheetConnectionInfo,
+} from './services/appsScriptSync';
 import { Division, LeadershipRole, StaffMember, ToastMessage, ViewMode } from './types';
 
-function WorkspaceLoadingSkeleton() {
-  return (
-    <div className="min-h-screen flex flex-col bg-[#f4f6fa] text-slate-900">
-      <header className="bg-white/92 border-b border-slate-200/80">
-        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="h-5 w-64 bg-slate-200/80 rounded-lg animate-pulse" />
-          <div className="h-9 w-36 bg-slate-200/80 rounded-xl animate-pulse" />
-        </div>
-      </header>
-      <main className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
-        <div className="bg-white border border-slate-200/85 rounded-2xl p-5 flex items-center gap-3">
-          <Loader2 className="w-5 h-5 text-blue-700 animate-spin shrink-0" />
-          <div>
-            <div className="font-heading text-sm font-semibold text-slate-800">
-              กำลังโหลดข้อมูลล่าสุดจาก Google Sheets...
-            </div>
-            <div className="text-xs text-slate-500">
-              กรุณารอสักครู่ ระบบกำลังดึงรายชื่อเจ้าหน้าที่และกลุ่มงาน
-            </div>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-2.5"
-            >
-              <div className="h-3 w-24 bg-slate-200/80 rounded animate-pulse" />
-              <div className="h-7 w-16 bg-slate-200/80 rounded animate-pulse" />
-              <div className="h-3 w-32 bg-slate-100 rounded animate-pulse" />
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          <div className="xl:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 space-y-3">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-14 bg-slate-100/90 rounded-xl animate-pulse" />
-            ))}
-          </div>
-          <div className="xl:col-span-7 grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="bg-white border border-slate-200/80 rounded-2xl h-44 animate-pulse"
-              />
-            ))}
-          </div>
-        </div>
-      </main>
-    </div>
-  );
+function loadLocalDivisions(): Division[] {
+  try {
+    const raw = localStorage.getItem(DIVISIONS_STORAGE_KEY);
+    if (!raw) return DIVISIONS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const validRegular = parsed
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as Record<string, unknown>).id === 'string' &&
+            typeof (item as Record<string, unknown>).name === 'string' &&
+            (item as Record<string, unknown>).id !== 'unassigned' &&
+            !(item as Record<string, unknown>).isPool
+        )
+        .map((item, idx) => ({
+          id: item.id as string,
+          num: String(idx + 1),
+          name: (item.name as string).trim() || `กลุ่มงานที่ ${idx + 1}`,
+        }));
+      return [DIVISIONS[0], ...validRegular];
+    }
+    return DIVISIONS;
+  } catch {
+    return DIVISIONS;
+  }
 }
 
+function parseLeadershipRole(val: unknown, divisionId: string): LeadershipRole {
+  if (divisionId === 'unassigned') return '';
+  if (val === 'หัวหน้ากลุ่ม' || val === 'หัวหน้าฝ่าย') return val;
+  return '';
+}
+
+const LEGACY_SAMPLE_IDS = new Set(['s1', 's2', 's3', 's4']);
+const LEGACY_SAMPLE_NAMES = new Set([
+  'นายสมชาย สายชล',
+  'นางสาวกานดา พัฒนา',
+  'นายธนกฤต วงศ์สวัสดิ์',
+  'นางสาวพิมพ์ชนก ศรีสุข',
+]);
+
+function loadLocalStaff(validDivisionIds: Set<string>): StaffMember[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return INITIAL_STAFF;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const normalized = parsed
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as Record<string, unknown>).id === 'string' &&
+            typeof (item as Record<string, unknown>).name === 'string' &&
+            typeof (item as Record<string, unknown>).divisionId === 'string'
+        )
+        .map((item) => {
+          const rawDivId = item.divisionId as string;
+          const safeDivId = validDivisionIds.has(rawDivId) ? rawDivId : 'unassigned';
+          return {
+            id: item.id as string,
+            name: item.name as string,
+            role: typeof item.role === 'string' ? item.role : '',
+            staffType: typeof item.staffType === 'string' ? item.staffType : '',
+            divisionId: safeDivId,
+            leadershipRole: parseLeadershipRole(item.leadershipRole, safeDivId),
+            workLocation:
+              safeDivId !== 'unassigned' && typeof item.workLocation === 'string'
+                ? item.workLocation.trim()
+                : '',
+          };
+        });
+
+      const isOnlyLegacySample =
+        normalized.length > 0 &&
+        normalized.length <= LEGACY_SAMPLE_IDS.size &&
+        normalized.every(
+          (item) => LEGACY_SAMPLE_IDS.has(item.id) && LEGACY_SAMPLE_NAMES.has(item.name)
+        );
+      const isUntouchedPreviousSeed =
+        normalized.length > 0 &&
+        normalized.every(
+          (item) =>
+            /^init_\d+$/.test(item.id) &&
+            item.divisionId === 'unassigned' &&
+            !item.leadershipRole &&
+            !item.workLocation
+        );
+      if (isOnlyLegacySample || isUntouchedPreviousSeed) {
+        return INITIAL_STAFF;
+      }
+
+      return normalized;
+    }
+    return INITIAL_STAFF;
+  } catch {
+    return INITIAL_STAFF;
+  }
+}
+
+type SyncState = 'idle' | 'loading' | 'saving' | 'saved' | 'error';
+
 export default function App() {
-  // Authentication state (gated behind Firebase Google Sign-In)
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [needsAuth, setNeedsAuth] = useState(true);
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
-
-  // Google Sheets state
-  const [connectedMeta, setConnectedMeta] = useState<SpreadsheetMeta | null>(null);
-  const [hasAppTabs, setHasAppTabs] = useState(true);
-  const [isLoadingSheet, setIsLoadingSheet] = useState(false);
-  const [isSavingSheet, setIsSavingSheet] = useState(false);
-  const [sheetError, setSheetError] = useState<string | null>(null);
-  const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
-  const [pendingMutation, setPendingMutation] = useState<PendingSheetMutation | null>(null);
-  const [isConfirmReloadOpen, setIsConfirmReloadOpen] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
-
-  // Saved snapshot from Google Sheets (for accurate change summary)
-  const [savedDivisions, setSavedDivisions] = useState<Division[]>(DIVISIONS);
-  const [savedStaff, setSavedStaff] = useState<StaffMember[]>([]);
-
-  // Active workspace data
-  const [divisionsList, setDivisionsList] = useState<Division[]>(DIVISIONS);
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [divisionsList, setDivisionsList] = useState<Division[]>(loadLocalDivisions);
+  const [staffList, setStaffList] = useState<StaffMember[]>(() => {
+    const initialDivs = loadLocalDivisions();
+    return loadLocalStaff(new Set(initialDivs.map((d) => d.id)));
+  });
   const [currentView, setCurrentView] = useState<ViewMode>(ViewMode.BOARD);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDivision, setFilterDivision] = useState('ALL');
+
+  // Google Sheets (Apps Script, no-login) connection state
+  const [sheetConnection, setSheetConnection] = useState<SheetConnectionInfo | null>(null);
+  const [syncState, setSyncState] = useState<SyncState>('idle');
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isSheetModalOpen, setIsSheetModalOpen] = useState(false);
+
+  // Track user mutations to trigger debounced auto-save to Google Sheets
+  const [editRevision, setEditRevision] = useState(0);
+  const [syncedRevision, setSyncedRevision] = useState(0);
+  const saveSeqRef = useRef(0);
+  const latestDataRef = useRef({ divisions: divisionsList, staff: staffList });
 
   // Modal states
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
@@ -157,263 +186,197 @@ export default function App() {
   // Toast notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
+  useEffect(() => {
+    latestDataRef.current = { divisions: divisionsList, staff: staffList };
+  }, [divisionsList, staffList]);
+
+  // Keep local backup cache in browser storage
+  useEffect(() => {
+    try {
+      localStorage.setItem(DIVISIONS_STORAGE_KEY, JSON.stringify(divisionsList));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [divisionsList]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(staffList));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [staffList]);
+
   const pushToast = useCallback((title: string, variant: ToastMessage['variant'] = 'success') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-2), { id, title, variant }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 2600);
+    }, 2400);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const handleApiError = useCallback(
-    (err: unknown, fallbackMessage: string) => {
-      if (err instanceof SheetsApiError && err.status === 401) {
-        clearAccessToken();
-        setToken(null);
-        setNeedsAuth(true);
-        setAuthNotice('เซสชันการเชื่อมต่อ Google Sheets หมดอายุ กรุณาเข้าสู่ระบบด้วย Google ใหม่อีกครั้ง');
-        return;
-      }
-      const message = err instanceof Error ? err.message : fallbackMessage;
-      setSheetError(message);
-      pushToast(message, 'danger');
-    },
-    [pushToast]
-  );
+  const markUserEdited = useCallback(() => {
+    setEditRevision((rev) => rev + 1);
+  }, []);
 
-  const loadFromSpreadsheet = useCallback(
-    async (accessToken: string, spreadsheetId: string, showSuccessToast = false) => {
-      setIsLoadingSheet(true);
-      setSheetError(null);
+  const formatTimeNow = () =>
+    new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+
+  const connectAndLoadSheet = useCallback(
+    async (webAppUrl: string, showToast = false) => {
+      setSyncState('loading');
+      setSyncError(null);
       try {
-        const loaded = await loadWorkspaceFromSheet(accessToken, spreadsheetId);
-        setConnectedMeta(loaded.meta);
-        setHasAppTabs(loaded.hasAppTabs);
-        setDivisionsList(loaded.divisions);
-        setStaffList(loaded.staff);
-        setSavedDivisions(loaded.divisions);
-        setSavedStaff(loaded.staff);
-        saveSpreadsheetId(loaded.meta.spreadsheetId);
-        setIsSheetsModalOpen(false);
-        setLastSyncedAt(
-          new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
-        );
-        if (showSuccessToast) {
+        const loaded = await loadFromAppsScript(webAppUrl);
+        let title = loaded.spreadsheetTitle;
+        let url = loaded.spreadsheetUrl;
+
+        if (loaded.empty) {
+          // Brand-new empty Google Sheet: automatically initialize with current workspace data
+          const { divisions, staff } = latestDataRef.current;
+          const saved = await saveToAppsScript(webAppUrl, divisions, staff);
+          title = saved.spreadsheetTitle || title;
+          url = saved.spreadsheetUrl || url;
+        } else {
+          setDivisionsList(loaded.divisions);
+          setStaffList(loaded.staff);
+        }
+
+        saveConfiguredWebAppUrl(webAppUrl);
+        setSheetConnection({
+          webAppUrl,
+          spreadsheetTitle: title,
+          spreadsheetUrl: url,
+        });
+        setSyncedRevision((prev) => Math.max(prev, editRevision));
+        setEditRevision(0);
+        setSyncedRevision(0);
+        setLastSyncedAt(formatTimeNow());
+        setSyncState('saved');
+        setIsSheetModalOpen(false);
+
+        if (showToast) {
           pushToast(
-            `เชื่อมต่อ "${loaded.meta.title}" สำเร็จ (${loaded.staff.length} รายชื่อ)`,
+            loaded.empty
+              ? `เชื่อมต่อ "${title}" และส่งรายชื่อเริ่มต้นลงชีตเรียบร้อยแล้ว`
+              : `ดึงข้อมูลล่าสุดจาก "${title}" สำเร็จ (${loaded.staff.length} รายชื่อ)`,
             'success'
           );
         }
       } catch (err) {
-        handleApiError(err, 'ไม่สามารถโหลดข้อมูลจาก Google Sheets ได้');
-      } finally {
-        setIsLoadingSheet(false);
+        const message =
+          err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อ Google Sheet ได้';
+        setSyncError(message);
+        setSyncState('error');
+        if (showToast) {
+          pushToast(message, 'danger');
+        }
       }
     },
-    [handleApiError, pushToast]
+    [editRevision, pushToast]
   );
 
+  // Auto-connect on initial page load if Web App URL is configured (env / URL param / saved)
+  const didInitRef = useRef(false);
   useEffect(() => {
-    const unsubscribe = initAuth(
-      (signedInUser, accessToken) => {
-        setUser(signedInUser);
-        setToken(accessToken);
-        setNeedsAuth(false);
-        setIsCheckingAuth(false);
-      },
-      () => {
-        setUser(null);
-        setToken(null);
-        setNeedsAuth(true);
-        setIsCheckingAuth(false);
-      }
-    );
-    return unsubscribe;
-  }, []);
-
-  // Automatically load previously connected or URL-shared spreadsheet once authenticated
-  useEffect(() => {
-    if (needsAuth || !token || connectedMeta) return;
-    const savedId = getSavedSpreadsheetId();
-    if (savedId) {
-      void loadFromSpreadsheet(token, savedId, false);
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+    const configuredUrl = getConfiguredWebAppUrl();
+    if (configuredUrl) {
+      void connectAndLoadSheet(configuredUrl, false);
     }
-  }, [needsAuth, token, connectedMeta, loadFromSpreadsheet]);
+  }, [connectAndLoadSheet]);
 
-  const changeSummary = useMemo(
-    () => computeChangeSummary(savedDivisions, savedStaff, divisionsList, staffList),
-    [savedDivisions, savedStaff, divisionsList, staffList]
+  const performSaveToSheet = useCallback(
+    async (targetRevision: number, showSuccessToast = false) => {
+      if (!sheetConnection) return;
+      const seq = ++saveSeqRef.current;
+      setSyncState('saving');
+      setSyncError(null);
+      try {
+        const { divisions, staff } = latestDataRef.current;
+        const result = await saveToAppsScript(sheetConnection.webAppUrl, divisions, staff);
+        if (seq !== saveSeqRef.current) return;
+        setSheetConnection((prev) =>
+          prev
+            ? {
+                ...prev,
+                spreadsheetTitle: result.spreadsheetTitle || prev.spreadsheetTitle,
+                spreadsheetUrl: result.spreadsheetUrl || prev.spreadsheetUrl,
+              }
+            : prev
+        );
+        setSyncedRevision(targetRevision);
+        setLastSyncedAt(formatTimeNow());
+        setSyncState('saved');
+        if (showSuccessToast) {
+          pushToast('บันทึกลง Google Sheet เรียบร้อยแล้ว', 'success');
+        }
+      } catch (err) {
+        if (seq !== saveSeqRef.current) return;
+        const message =
+          err instanceof Error ? err.message : 'บันทึกข้อมูลลง Google Sheet ไม่สำเร็จ';
+        setSyncError(message);
+        setSyncState('error');
+        pushToast(message, 'danger');
+      }
+    },
+    [sheetConnection, pushToast]
   );
 
-  // Warn user before leaving page with unsaved edits
+  // Debounced auto-save whenever user modifies staff or divisions while connected
   useEffect(() => {
-    if (!connectedMeta || !changeSummary.hasChanges) return;
+    if (!sheetConnection) return;
+    if (editRevision === 0 || editRevision <= syncedRevision) return;
+    const timer = window.setTimeout(() => {
+      void performSaveToSheet(editRevision, false);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [sheetConnection, editRevision, syncedRevision, performSaveToSheet]);
+
+  const hasPendingSync = Boolean(sheetConnection && editRevision > syncedRevision);
+
+  // Warn only if a cloud save is still in flight when closing the tab
+  useEffect(() => {
+    if (!sheetConnection || (!hasPendingSync && syncState !== 'saving')) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [connectedMeta, changeSummary.hasChanges]);
+  }, [sheetConnection, hasPendingSync, syncState]);
 
-  const handleLogin = async () => {
-    setIsLoggingIn(true);
-    setAuthNotice(null);
-    try {
-      const result = await googleSignIn();
-      setToken(result.accessToken);
-      setUser(result.user);
-      setNeedsAuth(false);
-      setSheetError(null);
-      const savedId = getSavedSpreadsheetId();
-      if (savedId) {
-        await loadFromSpreadsheet(result.accessToken, savedId, false);
-      }
-    } catch (err) {
-      console.error('Google sign-in failed:', err);
-      setAuthNotice(
-        'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ หรือหน้าต่างป๊อปอัปถูกปิด กรุณาอนุญาตป๊อปอัปและลองใหม่อีกครั้ง'
-      );
-    } finally {
-      setIsLoggingIn(false);
-    }
+  const handleDisconnectSheet = () => {
+    saveConfiguredWebAppUrl(null);
+    setSheetConnection(null);
+    setSyncState('idle');
+    setSyncError(null);
+    setLastSyncedAt(null);
+    setEditRevision(0);
+    setSyncedRevision(0);
+    setIsSheetModalOpen(false);
+    pushToast('ตัดการเชื่อมต่อ Google Sheet แล้ว', 'info');
   };
 
-  const handleSignOut = async () => {
-    await logout();
-    setUser(null);
-    setToken(null);
-    setNeedsAuth(true);
-    setConnectedMeta(null);
-    setStaffList([]);
-    setSavedStaff([]);
-    setDivisionsList(DIVISIONS);
-    setSavedDivisions(DIVISIONS);
-    setIsSheetsModalOpen(false);
-    setPendingMutation(null);
-    setSheetError(null);
-  };
-
-  const handleConnectExistingSheet = async (spreadsheetId: string) => {
-    const activeToken = getAccessToken() || token;
-    if (!activeToken) {
-      setNeedsAuth(true);
+  const handleManualRefresh = async () => {
+    if (!sheetConnection) {
+      setIsSheetModalOpen(true);
       return;
     }
-    await loadFromSpreadsheet(activeToken, spreadsheetId, true);
+    await connectAndLoadSheet(sheetConnection.webAppUrl, true);
   };
 
-  const handleRequestCreateNewSheet = (title: string, includeInitialRoster: boolean) => {
-    setPendingMutation({
-      kind: 'create',
-      title,
-      includeInitialRoster,
-      staffCount: includeInitialRoster ? INITIAL_STAFF.length : 0,
-      divisionCount: DIVISIONS.filter((d) => !d.isPool).length,
-    });
-  };
-
-  const handleRequestSaveToSheet = () => {
-    if (!connectedMeta) {
-      setIsSheetsModalOpen(true);
+  const handleManualSaveNow = async () => {
+    if (!sheetConnection) {
+      setIsSheetModalOpen(true);
       return;
     }
-    setPendingMutation({
-      kind: 'save',
-      spreadsheetTitle: connectedMeta.title,
-      hasAppTabs,
-      staffCount: staffList.length,
-      divisionCount: divisionsList.filter((d) => !d.isPool).length,
-      summary: changeSummary,
-    });
-  };
-
-  const handleConfirmSheetMutation = async () => {
-    if (!pendingMutation) return;
-    const activeToken = getAccessToken() || token;
-    if (!activeToken) {
-      setPendingMutation(null);
-      setNeedsAuth(true);
-      return;
-    }
-
-    setIsSavingSheet(true);
-    setSheetError(null);
-    try {
-      if (pendingMutation.kind === 'create') {
-        const seedDivisions = DIVISIONS;
-        const seedStaff = pendingMutation.includeInitialRoster ? INITIAL_STAFF : [];
-        const createdMeta = await createWorkspaceSpreadsheet(
-          activeToken,
-          pendingMutation.title,
-          seedDivisions,
-          seedStaff
-        );
-        setConnectedMeta(createdMeta);
-        setHasAppTabs(true);
-        setDivisionsList(seedDivisions);
-        setStaffList(seedStaff);
-        setSavedDivisions(seedDivisions);
-        setSavedStaff(seedStaff);
-        saveSpreadsheetId(createdMeta.spreadsheetId);
-        setIsSheetsModalOpen(false);
-        setPendingMutation(null);
-        setLastSyncedAt(
-          new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
-        );
-        pushToast(`สร้างไฟล์ "${createdMeta.title}" บน Google Sheets เรียบร้อยแล้ว`, 'success');
-      } else if (connectedMeta) {
-        const updatedMeta = await saveWorkspaceToSheet(
-          activeToken,
-          connectedMeta.spreadsheetId,
-          divisionsList,
-          staffList
-        );
-        setConnectedMeta(updatedMeta);
-        setHasAppTabs(true);
-        setSavedDivisions(divisionsList);
-        setSavedStaff(staffList);
-        setPendingMutation(null);
-        setLastSyncedAt(
-          new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
-        );
-        pushToast('บันทึกข้อมูลลง Google Sheets เรียบร้อยแล้ว', 'success');
-      }
-    } catch (err) {
-      setPendingMutation(null);
-      handleApiError(err, 'ไม่สามารถบันทึกข้อมูลลง Google Sheets ได้');
-    } finally {
-      setIsSavingSheet(false);
-    }
-  };
-
-  const handleRefreshFromSheet = async () => {
-    if (!connectedMeta) return;
-    if (changeSummary.hasChanges) {
-      setIsConfirmReloadOpen(true);
-      return;
-    }
-    const activeToken = getAccessToken() || token;
-    if (!activeToken) {
-      setNeedsAuth(true);
-      return;
-    }
-    await loadFromSpreadsheet(activeToken, connectedMeta.spreadsheetId, true);
-  };
-
-  const handleConfirmReloadFromSheet = async () => {
-    setIsConfirmReloadOpen(false);
-    if (!connectedMeta) return;
-    const activeToken = getAccessToken() || token;
-    if (!activeToken) {
-      setNeedsAuth(true);
-      return;
-    }
-    await loadFromSpreadsheet(activeToken, connectedMeta.spreadsheetId, true);
+    await performSaveToSheet(editRevision, true);
   };
 
   const filteredStaff = useMemo(() => {
@@ -507,15 +470,16 @@ export default function App() {
       setStaffList((prev) =>
         prev.map((item) => (item.id === editId ? { ...item, ...cleanPayload } : item))
       );
-      pushToast(`แก้ไขข้อมูล "${payload.name}" แล้ว (อย่าลืมกดบันทึกลงชีต)`, 'success');
+      pushToast(`บันทึกข้อมูล "${payload.name}" เรียบร้อยแล้ว`, 'success');
     } else {
       const newMember: StaffMember = {
         id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         ...cleanPayload,
       };
       setStaffList((prev) => [...prev, newMember]);
-      pushToast(`เพิ่มรายชื่อ "${payload.name}" แล้ว (อย่าลืมกดบันทึกลงชีต)`, 'success');
+      pushToast(`เพิ่มรายชื่อ "${payload.name}" เรียบร้อยแล้ว`, 'success');
     }
+    markUserEdited();
     setIsStaffModalOpen(false);
     setEditingStaff(null);
   };
@@ -536,7 +500,7 @@ export default function App() {
       setDivisionsList((prev) =>
         prev.map((div) => (div.id === editId ? { ...div, name } : div))
       );
-      pushToast(`แก้ไขชื่อกลุ่มงานเป็น "${name}" แล้ว`, 'success');
+      pushToast(`แก้ไขชื่อเป็น "${name}" เรียบร้อยแล้ว`, 'success');
     } else {
       setDivisionsList((prev) => {
         const regularCount = prev.filter((d) => !d.isPool).length;
@@ -547,8 +511,9 @@ export default function App() {
         };
         return [...prev, newDiv];
       });
-      pushToast(`เพิ่มกลุ่มงาน "${name}" แล้ว`, 'success');
+      pushToast(`เพิ่มกลุ่มงาน "${name}" เรียบร้อยแล้ว`, 'success');
     }
+    markUserEdited();
     setIsDivisionModalOpen(false);
     setEditingDivision(null);
   };
@@ -577,6 +542,7 @@ export default function App() {
       setFilterDivision('ALL');
     }
 
+    markUserEdited();
     setIsDivisionModalOpen(false);
     setEditingDivision(null);
     pushToast(`ลบกลุ่มงาน "${targetDiv.name}" แล้ว`, 'danger');
@@ -597,8 +563,9 @@ export default function App() {
       workLocation: '',
     }));
     setStaffList((prev) => [...prev, ...added]);
+    markUserEdited();
     setIsBulkModalOpen(false);
-    pushToast(`นำเข้าสำเร็จ ${added.length} รายชื่อ (กดบันทึกลง Google Sheets เพื่อเก็บถาวร)`, 'success');
+    pushToast(`นำเข้าสำเร็จ ${added.length} รายชื่อ`, 'success');
   };
 
   const handleMoveStaff = (staffId: string, targetDivisionId: string) => {
@@ -617,6 +584,7 @@ export default function App() {
           : s
       )
     );
+    markUserEdited();
 
     const targetDiv = divisionsList.find((d) => d.id === targetDivisionId);
     if (targetDiv) {
@@ -632,6 +600,7 @@ export default function App() {
     setStaffList((prev) =>
       prev.map((s) => (s.id === staffId ? { ...s, leadershipRole } : s))
     );
+    markUserEdited();
 
     if (leadershipRole) {
       pushToast(`ระบุให้ "${person.name}" เป็น${leadershipRole}แล้ว`, 'success');
@@ -646,6 +615,7 @@ export default function App() {
     setStaffList((prev) =>
       prev.map((s) => (s.id === staffId ? { ...s, workLocation: cleaned } : s))
     );
+    markUserEdited();
     setWorkLocationStaff(null);
     if (person) {
       if (cleaned) {
@@ -659,16 +629,18 @@ export default function App() {
   const handleConfirmDelete = (staffId: string) => {
     const target = staffList.find((s) => s.id === staffId);
     setStaffList((prev) => prev.filter((s) => s.id !== staffId));
+    markUserEdited();
     setStaffToDelete(null);
     if (target) {
-      pushToast(`ลบรายชื่อ "${target.name}" แล้ว (กดบันทึกลงชีตเพื่อยืนยัน)`, 'danger');
+      pushToast(`ลบรายชื่อ "${target.name}" ออกจากระบบแล้ว`, 'danger');
     }
   };
 
   const handleConfirmClearAll = () => {
     setStaffList([]);
+    markUserEdited();
     setIsClearAllModalOpen(false);
-    pushToast('ล้างรายชื่อทั้งหมดแล้ว (กดบันทึกลงชีตเพื่ออัปเดตใน Google Sheets)', 'danger');
+    pushToast('ล้างรายชื่อทั้งหมดเรียบร้อยแล้ว', 'danger');
   };
 
   const handleExportCSV = () => {
@@ -719,60 +691,6 @@ export default function App() {
     setSearchQuery('');
     setFilterDivision('ALL');
   };
-
-  // Gate 1: Auth check spinner
-  if (isCheckingAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f4f6fa] text-slate-700">
-        <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-xs">
-          <Loader2 className="w-5 h-5 text-blue-700 animate-spin" />
-          <span className="font-heading text-sm font-medium">กำลังตรวจสอบการเข้าสู่ระบบ...</span>
-        </div>
-      </div>
-    );
-  }
-
-  // Gate 2: Signed-out landing (no mocked/seeded dashboard behind auth)
-  if (needsAuth) {
-    return (
-      <SignedOutLanding
-        onSignIn={handleLogin}
-        isSigningIn={isLoggingIn}
-        notice={authNotice}
-      />
-    );
-  }
-
-  // Gate 3: Initial loading of connected spreadsheet
-  if (isLoadingSheet && !connectedMeta) {
-    return <WorkspaceLoadingSkeleton />;
-  }
-
-  // Gate 4: Signed in, but no Google Sheet connected yet
-  if (!connectedMeta) {
-    return (
-      <>
-        <GoogleSheetsModal
-          mode="onboarding"
-          isOpen
-          userEmail={user?.email || 'บัญชี Google'}
-          connectedMeta={null}
-          isLoading={isLoadingSheet || isSavingSheet}
-          errorMessage={sheetError}
-          onConnectExisting={handleConnectExistingSheet}
-          onRequestCreateNew={handleRequestCreateNewSheet}
-          onSignOut={handleSignOut}
-        />
-        <SheetSyncConfirmModal
-          action={pendingMutation}
-          isSubmitting={isSavingSheet}
-          onCancel={() => setPendingMutation(null)}
-          onConfirm={handleConfirmSheetMutation}
-        />
-        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-      </>
-    );
-  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f4f6fa] bg-[radial-gradient(ellipse_at_top,_rgba(29,78,216,0.055),_transparent_52%)] text-slate-900">
@@ -833,158 +751,156 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setIsSheetsModalOpen(true)}
+              onClick={() => setIsSheetModalOpen(true)}
               className="h-full inline-flex items-center gap-1.5 border-b-2 border-transparent hover:text-emerald-700 hover:border-emerald-300 transition-colors whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-              <span>Google Sheets</span>
+              <span>Google Sheet</span>
             </button>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleRequestSaveToSheet}
-              disabled={isSavingSheet || isLoadingSheet}
-              className={`inline-flex items-center gap-1.5 font-heading text-sm font-medium px-3.5 py-2 rounded-xl transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 ${
-                changeSummary.hasChanges || !hasAppTabs
-                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-[0_1px_2px_rgba(4,120,87,0.3)]'
-                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80'
-              }`}
-            >
-              {isSavingSheet ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <CloudUpload className="w-4 h-4" />
-              )}
-              <span>
-                {changeSummary.hasChanges
-                  ? `บันทึกลงชีต (${changeSummary.totalChanges})`
-                  : 'บันทึกลงชีต'}
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={() =>
                 handleOpenAddModal(filterDivision !== 'ALL' ? filterDivision : 'unassigned')
               }
-              className="inline-flex items-center gap-1.5 font-heading bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-3.5 py-2 rounded-xl shadow-[0_1px_2px_rgba(29,78,216,0.28)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
+              className="inline-flex items-center gap-1.5 font-heading bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-[0_1px_2px_rgba(29,78,216,0.28)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
             >
               <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">เพิ่มเจ้าหน้าที่</span>
+              <span>เพิ่มเจ้าหน้าที่</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Workspace */}
-      <main id="top" className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
-        {/* Google Sheets Connection & Sync Strip */}
+      <main
+        id="top"
+        className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5"
+      >
+        {/* Google Sheets Sync Strip (No Gmail Login Required) */}
         <section
-          aria-label="การเชื่อมต่อ Google Sheets"
+          aria-label="การเชื่อมต่อฐานข้อมูล Google Sheets"
           className={`rounded-2xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
-            changeSummary.hasChanges || !hasAppTabs
-              ? 'bg-amber-50/85 border-amber-200/90'
-              : 'bg-white border-slate-200/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+            sheetConnection
+              ? syncState === 'error'
+                ? 'bg-red-50/85 border-red-200/90'
+                : 'bg-white border-slate-200/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+              : 'bg-emerald-50/60 border-emerald-200/80'
           }`}
         >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+          {sheetConnection ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => setIsSheetModalOpen(true)}
+                    className="font-heading text-sm font-semibold text-slate-900 hover:text-blue-700 truncate text-left"
+                    title="คลิกเพื่อตั้งค่าหรือคัดลอกลิงก์แชร์ทีมงาน"
+                  >
+                    {sheetConnection.spreadsheetTitle}
+                  </button>
+                  {sheetConnection.spreadsheetUrl && (
+                    <a
+                      href={sheetConnection.spreadsheetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="เปิด Google Sheet"
+                      title="เปิด Google Sheet"
+                      className="text-slate-400 hover:text-emerald-700 transition-colors shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                  {syncState === 'loading' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+                      <span>กำลังดึงข้อมูลจาก Google Sheet...</span>
+                    </>
+                  ) : syncState === 'saving' || hasPendingSync ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-emerald-700 animate-spin" />
+                      <span className="text-emerald-800 font-medium">
+                        กำลังบันทึกอัตโนมัติลง Google Sheet...
+                      </span>
+                    </>
+                  ) : syncState === 'error' ? (
+                    <>
+                      <AlertCircle className="w-3.5 h-3.5 text-red-600" />
+                      <span className="text-red-700 font-medium">
+                        {syncError || 'ซิงค์ไม่สำเร็จ'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>
+                        บันทึกอัตโนมัติลง Google Sheet แล้ว
+                        {lastSyncedAt ? ` (${lastSyncedAt} น.)` : ''}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(syncState === 'error' || hasPendingSync) && (
+                  <button
+                    type="button"
+                    onClick={handleManualSaveNow}
+                    disabled={syncState === 'saving' || syncState === 'loading'}
+                    className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-white bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    <span>บันทึกตอนนี้</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleManualRefresh}
+                  disabled={syncState === 'loading' || syncState === 'saving'}
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncState === 'loading' ? 'animate-spin' : ''}`} />
+                  <span>ดึงข้อมูลล่าสุด</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSheetModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50/60 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  <span>ตั้งค่า / แชร์ลิงก์</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  <strong className="font-heading font-semibold text-slate-900">
+                    พร้อมเชื่อมต่อ Google Sheet แบบไม่ต้องล็อกอิน Gmail
+                  </strong>{' '}
+                  — เชื่อมต่อครั้งเดียวเพื่อบันทึกอัตโนมัติและเปิดใช้งานร่วมกันได้ทุกเครื่องโดยข้อมูลไม่หาย
+                </span>
+              </div>
               <button
                 type="button"
-                onClick={() => setIsSheetsModalOpen(true)}
-                className="font-heading text-sm font-semibold text-slate-900 hover:text-blue-700 truncate text-left"
-                title="คลิกเพื่อเปลี่ยนไฟล์หรือคัดลอกลิงก์แชร์ทีมงาน"
+                onClick={() => setIsSheetModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 font-heading text-xs sm:text-sm font-medium text-white bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 rounded-xl transition-colors whitespace-nowrap shrink-0"
               >
-                {connectedMeta.title}
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>ตั้งค่าเชื่อมต่อ Google Sheet</span>
               </button>
-              <a
-                href={connectedMeta.spreadsheetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="เปิดไฟล์ใน Google Sheets"
-                title="เปิดไฟล์ใน Google Sheets"
-                className="text-slate-400 hover:text-emerald-700 transition-colors shrink-0"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-
-            <span className="text-xs text-slate-500">
-              {changeSummary.hasChanges ? (
-                <strong className="font-medium text-amber-800">
-                  มีการแก้ไขที่ยังไม่บันทึกลง Google Sheets ({changeSummary.totalChanges} รายการ)
-                </strong>
-              ) : !hasAppTabs ? (
-                <strong className="font-medium text-amber-800">
-                  กด "บันทึกลงชีต" เพื่อสร้างแท็บจัดเก็บข้อมูลมาตรฐานในไฟล์นี้
-                </strong>
-              ) : lastSyncedAt ? (
-                `ซิงค์ล่าสุดเวลา ${lastSyncedAt} น. (${user?.email || ''})`
-              ) : (
-                `เชื่อมต่อในนาม ${user?.email || ''}`
-              )}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleRefreshFromSheet}
-              disabled={isLoadingSheet || isSavingSheet}
-              className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingSheet ? 'animate-spin' : ''}`} />
-              <span>ดึงข้อมูลล่าสุดจากชีต</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsSheetsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50/60 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors"
-            >
-              <span>เปลี่ยนไฟล์ / แชร์ลิงก์</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="inline-flex items-center gap-1 text-xs font-heading font-medium text-slate-500 hover:text-red-700 px-2.5 py-1.5 rounded-lg hover:bg-red-50/80 transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>ออกจากระบบ</span>
-            </button>
-          </div>
+            </>
+          )}
         </section>
-
-        {sheetError && (
-          <div
-            role="alert"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-800"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <span>{sheetError}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleRefreshFromSheet}
-                className="text-xs font-heading font-medium bg-white hover:bg-red-100/60 text-red-800 border border-red-200 px-3 py-1.5 rounded-lg"
-              >
-                ลองใหม่
-              </button>
-              <button
-                type="button"
-                onClick={() => setSheetError(null)}
-                aria-label="ปิดข้อความแจ้งเตือน"
-                className="p-1 text-red-500 hover:text-red-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Executive Overview Strip */}
         <section
@@ -1228,68 +1144,15 @@ export default function App() {
       </main>
 
       {/* Modals & Toasts */}
-      <GoogleSheetsModal
-        mode="modal"
-        isOpen={isSheetsModalOpen}
-        userEmail={user?.email || 'บัญชี Google'}
-        connectedMeta={connectedMeta}
-        isLoading={isLoadingSheet || isSavingSheet}
-        errorMessage={sheetError}
-        onClose={() => setIsSheetsModalOpen(false)}
-        onConnectExisting={handleConnectExistingSheet}
-        onRequestCreateNew={handleRequestCreateNewSheet}
-        onSignOut={handleSignOut}
+      <AppsScriptModal
+        isOpen={isSheetModalOpen}
+        connection={sheetConnection}
+        isBusy={syncState === 'loading' || syncState === 'saving'}
+        errorMessage={syncError}
+        onClose={() => setIsSheetModalOpen(false)}
+        onConnect={(url) => void connectAndLoadSheet(url, true)}
+        onDisconnect={handleDisconnectSheet}
       />
-
-      <SheetSyncConfirmModal
-        action={pendingMutation}
-        isSubmitting={isSavingSheet}
-        onCancel={() => setPendingMutation(null)}
-        onConfirm={handleConfirmSheetMutation}
-      />
-
-      {isConfirmReloadOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setIsConfirmReloadOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confirm-reload-title"
-            className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl p-6 space-y-4"
-          >
-            <h2 id="confirm-reload-title" className="font-heading text-base font-bold text-slate-900">
-              ยืนยันดึงข้อมูลล่าสุดจาก Google Sheets
-            </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              คุณมีการแก้ไขที่ยังไม่บันทึกจำนวน{' '}
-              <strong className="font-semibold text-slate-900">
-                {changeSummary.totalChanges} รายการ
-              </strong>{' '}
-              หากดึงข้อมูลล่าสุดจาก Google Sheets ตอนนี้ การแก้ไขที่ยังไม่บันทึกจะถูกยกเลิก
-            </p>
-            <div className="flex items-center justify-end gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setIsConfirmReloadOpen(false)}
-                className="font-heading px-4 py-2 rounded-xl text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReloadFromSheet}
-                className="font-heading px-4 py-2 rounded-xl text-sm font-medium text-white bg-blue-700 hover:bg-blue-800"
-              >
-                ดึงข้อมูลล่าสุด
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <StaffModal
         isOpen={isStaffModalOpen}
