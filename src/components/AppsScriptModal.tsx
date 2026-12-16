@@ -70,7 +70,7 @@ export function AppsScriptModal({
     const cleaned = urlInput.trim();
     if (!isValidWebAppUrl(cleaned)) {
       setInputError(
-        'กรุณาวางลิงก์ Google Apps Script Web App ที่ขึ้นต้นด้วย https://script.google.com/macros/s/...'
+        'กรุณาวางลิงก์ Google Apps Script Web App ที่ขึ้นต้นด้วย https://script.google.com/macros/s/... และลงท้ายด้วย /exec'
       );
       return;
     }
@@ -249,6 +249,17 @@ export function AppsScriptModal({
                 {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
                 <span>{isBusy ? 'กำลังเชื่อมต่อ...' : 'เชื่อมต่อและซิงค์ข้อมูล'}</span>
               </button>
+              {isValidWebAppUrl(urlInput) && (
+                <a
+                  href={urlInput.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-heading px-3.5 py-2.5 rounded-xl text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100/80 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>ทดสอบเปิดลิงก์</span>
+                </a>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -296,7 +307,10 @@ export function AppsScriptModal({
                     เลือกประเภทเป็น <strong>เว็บแอป (Web app)</strong>
                     <div className="mt-1 ml-4 text-slate-600">
                       • ดำเนินการในฐานะ: <strong>ฉัน (Me)</strong>
-                      <br />• ผู้ที่มีสิทธิ์เข้าถึง: <strong>ทุกคน (Anyone)</strong> *(สำคัญ เพื่อให้เครื่องอื่นเปิดใช้ได้โดยไม่ต้องล็อกอิน Gmail)*
+                      <br />• ผู้ที่มีสิทธิ์เข้าถึง:{' '}
+                      <strong className="text-amber-800">
+                        ทุกคน (Anyone) เท่านั้น — ห้ามเลือก "ทุกคนที่มีบัญชี Google"
+                      </strong>
                     </div>
                   </li>
                   <li>

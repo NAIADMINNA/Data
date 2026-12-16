@@ -42,7 +42,8 @@ export function isValidWebAppUrl(url: string): boolean {
     return (
       parsed.protocol === 'https:' &&
       parsed.hostname === 'script.google.com' &&
-      parsed.pathname.includes('/macros/')
+      parsed.pathname.includes('/macros/') &&
+      parsed.pathname.endsWith('/exec')
     );
   } catch {
     return false;
@@ -149,14 +150,24 @@ function normalizeStaff(rawStaff: unknown, divisions: Division[]): StaffMember[]
   return result;
 }
 
+function buildFetchFailureMessage(actionLabel: string): string {
+  return `เชื่อมต่อไม่สำเร็จขณะ${actionLabel} (Failed to fetch) — กรุณาตรวจสอบใน Apps Script: 1) หน้า Deploy ต้องเลือก "ผู้ที่มีสิทธิ์เข้าถึง" เป็น "ทุกคน (Anyone)" เท่านั้น (ห้ามเลือก "ทุกคนที่มีบัญชี Google") 2) ลิงก์ต้องลงท้ายด้วย /exec และ 3) หากแก้โค้ดแล้วต้องกด Deploy > Manage deployments > แก้ไขเลือก "เวอร์ชันใหม่"`;
+}
+
 export async function loadFromAppsScript(webAppUrl: string): Promise<LoadedAppsScriptData> {
   const separator = webAppUrl.includes('?') ? '&' : '?';
   const url = `${webAppUrl.trim()}${separator}action=load&_t=${Date.now()}`;
 
-  const res = await fetch(url, {
-    method: 'GET',
-    redirect: 'follow',
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      credentials: 'omit',
+    });
+  } catch {
+    throw new Error(buildFetchFailureMessage('ดึงข้อมูลจาก Google Sheet'));
+  }
 
   if (!res.ok) {
     throw new Error(`ไม่สามารถติดต่อ Google Sheet ได้ (รหัส ${res.status})`);
@@ -197,19 +208,25 @@ export async function saveToAppsScript(
   divisions: Division[],
   staff: StaffMember[]
 ): Promise<SavedAppsScriptResult> {
-  // Use text/plain to avoid CORS preflight (OPTIONS) which Google Apps Script does not support
-  const res = await fetch(webAppUrl.trim(), {
-    method: 'POST',
-    redirect: 'follow',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
-    body: JSON.stringify({
-      action: 'save',
-      divisions: divisions.filter((d) => !d.isPool),
-      staff,
-    }),
-  });
+  // Use text/plain and credentials: omit to avoid CORS preflight and multi-account redirects
+  let res: Response;
+  try {
+    res = await fetch(webAppUrl.trim(), {
+      method: 'POST',
+      redirect: 'follow',
+      credentials: 'omit',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'save',
+        divisions: divisions.filter((d) => !d.isPool),
+        staff,
+      }),
+    });
+  } catch {
+    throw new Error(buildFetchFailureMessage('บันทึกข้อมูลลง Google Sheet'));
+  }
 
   if (!res.ok) {
     throw new Error(`บันทึกข้อมูลลง Google Sheet ไม่สำเร็จ (รหัส ${res.status})`);
