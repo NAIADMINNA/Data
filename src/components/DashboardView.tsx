@@ -1,774 +1,412 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRight,
-  ArrowRightLeft,
-  CheckCircle2,
-  Clock,
-  Crown,
-  FilePlus2,
-  History,
-  MapPin,
-  Pencil,
-  ShieldCheck,
-  Trash2,
-  Upload,
-  UserCog,
-  Users,
-} from 'lucide-react';
-import {
-  formatRelativeThai,
-  getStaffTypeColor,
-  STAFF_TYPE_COLORS,
-  STAFF_TYPE_FALLBACK_COLOR,
-} from '../constants/divisions';
-import { ActivityEntry, ActivityKind, Division, StaffMember } from '../types';
+import { KeyboardEvent, ReactNode, useMemo, useState } from 'react';
+import { ArrowRight, CheckCircle2, FileText, MapPin, TriangleAlert } from 'lucide-react';
+import { getLeadershipRank, getStaffTypeColor, STAFF_TYPE_COLORS } from '../constants/divisions';
+import { Division, StaffMember } from '../types';
 
 interface DashboardViewProps {
   divisions: Division[];
   staff: StaffMember[];
-  activity: ActivityEntry[];
   onOpenDivision: (divisionId: string) => void;
   onOpenPending: () => void;
   onOpenReport: () => void;
+  onOpenStaff: (member: StaffMember) => void;
 }
 
-const NO_TYPE_LABEL = 'ไม่ระบุประเภท';
+const NO_TYPE = 'ไม่ระบุประเภท';
+const typeOf = (s: StaffMember) => (s.staffType || '').trim() || NO_TYPE;
+const isOffsite = (s: StaffMember) => Boolean((s.workLocation || '').trim());
 
-function Card({
-  title,
-  subtitle,
-  icon,
-  right,
-  className = '',
-  delay = 0,
-  children,
+const PANEL = 'bg-white border border-slate-200 rounded-2xl';
+
+interface Tip {
+  member: StaffMember;
+  x: number;
+  y: number;
+}
+
+/** แถวของช่องสี 1 ช่อง = 1 คน ใช้ปุ่มลูกศรเลื่อนระหว่างช่องได้ */
+function Seats({
+  members,
+  focusType,
+  onTip,
+  onOpen,
 }: {
-  title: string;
-  subtitle?: string;
-  icon?: ReactNode;
-  right?: ReactNode;
-  className?: string;
-  delay?: number;
-  children: ReactNode;
+  members: StaffMember[];
+  focusType: string | null;
+  onTip: (tip: Tip | null) => void;
+  onOpen: (member: StaffMember) => void;
 }) {
-  return (
-    <section
-      style={{ animationDelay: `${delay}ms` }}
-      className={`animate-rise-in flex flex-col bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-14px_rgba(15,23,42,0.08)] p-5 ${className}`}
-    >
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {icon && (
-            <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
-              {icon}
-            </span>
-          )}
-          <div className="min-w-0">
-            <h2 className="font-heading font-semibold text-[15px] text-slate-900 truncate">
-              {title}
-            </h2>
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
-          </div>
-        </div>
-        {right}
-      </div>
-      {children}
-    </section>
-  );
-}
+  const [active, setActive] = useState(0);
+  const current = Math.min(active, members.length - 1);
 
-function ProgressRing({ percent, size = 148 }: { percent: number; size?: number }) {
-  const stroke = 13;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const id = window.requestAnimationFrame(() => setShown(percent));
-    return () => window.cancelAnimationFrame(id);
-  }, [percent]);
+  const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = Math.max(0, Math.min(members.length - 1, current + step));
+    setActive(next);
+    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+  };
+
+  const show = (member: StaffMember, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    onTip({ member, x: r.left + r.width / 2, y: r.top });
+  };
+
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <defs>
-          <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#60a5fa" />
-            <stop offset="100%" stopColor="#1d4ed8" />
-          </linearGradient>
-        </defs>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={stroke}
-          className="text-slate-100"
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="url(#ring-grad)"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - shown / 100)}
-          style={{ transition: 'stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1)' }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-heading text-3xl font-bold tabular-nums text-slate-900 leading-none">
-          {percent}
-          <span className="text-base font-semibold text-slate-500">%</span>
-        </span>
-        <span className="mt-1 text-[11px] text-slate-500">จัดสรรแล้ว</span>
-      </div>
+    <div className="flex flex-wrap gap-1" onKeyDown={move}>
+      {members.map((m, i) => {
+        const color = getStaffTypeColor(m.staffType);
+        const offsite = m.divisionId !== 'unassigned' && isOffsite(m);
+        const dimmed = focusType !== null && typeOf(m) !== focusType;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            tabIndex={i === current ? 0 : -1}
+            aria-label={[m.name, m.role, m.staffType, m.leadershipRole, offsite ? `ปฏิบัติงานที่ ${m.workLocation}` : '']
+              .filter(Boolean)
+              .join(' ')}
+            onClick={() => onOpen(m)}
+            onMouseEnter={(e) => show(m, e.currentTarget)}
+            onMouseLeave={() => onTip(null)}
+            onFocus={(e) => {
+              setActive(i);
+              show(m, e.currentTarget);
+            }}
+            onBlur={() => onTip(null)}
+            className={`w-4 h-4 transition-[opacity,transform] hover:scale-125 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+              m.leadershipRole ? 'rounded-full ring-2 ring-offset-1 ring-slate-800' : 'rounded-[4px]'
+            } ${dimmed ? 'opacity-15' : ''}`}
+            style={
+              offsite
+                ? { border: `3px solid ${color}` }
+                : { backgroundColor: color }
+            }
+          />
+        );
+      })}
     </div>
   );
 }
-
-function Donut({
-  segments,
-  total,
-}: {
-  segments: Array<{ label: string; value: number; color: string }>;
-  total: number;
-}) {
-  const size = 150;
-  const stroke = 24;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  let offset = 0;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={stroke}
-          className="text-slate-100"
-        />
-        {total > 0 &&
-          segments.map((seg) => {
-            const len = (seg.value / total) * c;
-            const gap = segments.length > 1 ? 2 : 0;
-            const el = (
-              <circle
-                key={seg.label}
-                cx={size / 2}
-                cy={size / 2}
-                r={r}
-                fill="none"
-                stroke={seg.color}
-                strokeWidth={stroke}
-                strokeDasharray={`${Math.max(len - gap, 0)} ${c}`}
-                strokeDashoffset={-offset}
-              >
-                <title>{`${seg.label}: ${seg.value} คน`}</title>
-              </circle>
-            );
-            offset += len;
-            return el;
-          })}
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-heading text-2xl font-bold tabular-nums text-slate-900 leading-none">
-          {total}
-        </span>
-        <span className="mt-1 text-[11px] text-slate-500">คน</span>
-      </div>
-    </div>
-  );
-}
-
-const ACTIVITY_ICON: Record<ActivityKind, { icon: ReactNode; tone: string }> = {
-  move: { icon: <ArrowRightLeft className="w-3.5 h-3.5" />, tone: 'bg-blue-50 text-blue-700' },
-  add: { icon: <FilePlus2 className="w-3.5 h-3.5" />, tone: 'bg-emerald-50 text-emerald-700' },
-  edit: { icon: <Pencil className="w-3.5 h-3.5" />, tone: 'bg-slate-100 text-slate-600' },
-  delete: { icon: <Trash2 className="w-3.5 h-3.5" />, tone: 'bg-red-50 text-red-600' },
-  import: { icon: <Upload className="w-3.5 h-3.5" />, tone: 'bg-emerald-50 text-emerald-700' },
-  role: { icon: <Crown className="w-3.5 h-3.5" />, tone: 'bg-indigo-50 text-indigo-700' },
-  place: { icon: <MapPin className="w-3.5 h-3.5" />, tone: 'bg-amber-50 text-amber-700' },
-  division: { icon: <UserCog className="w-3.5 h-3.5" />, tone: 'bg-slate-100 text-slate-600' },
-};
 
 export function DashboardView({
   divisions,
   staff,
-  activity,
   onOpenDivision,
   onOpenPending,
   onOpenReport,
+  onOpenStaff,
 }: DashboardViewProps) {
-  const [barsReady, setBarsReady] = useState(false);
-  useEffect(() => {
-    const id = window.requestAnimationFrame(() => setBarsReady(true));
-    return () => window.cancelAnimationFrame(id);
-  }, []);
+  const [focusType, setFocusType] = useState<string | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
 
   const data = useMemo(() => {
     const regular = divisions.filter((d) => !d.isPool);
-    const regularIds = new Set(regular.map((d) => d.id));
-    const assignedStaff = staff.filter((s) => regularIds.has(s.divisionId));
-    const pending = staff.length - assignedStaff.length;
-    const percent = staff.length ? Math.round((assignedStaff.length / staff.length) * 100) : 0;
+    const ids = new Set(regular.map((d) => d.id));
+    const pending = staff.filter((s) => !ids.has(s.divisionId));
+    const assigned = staff.length - pending.length;
 
-    const typeOf = (s: StaffMember) => (s.staffType || '').trim() || NO_TYPE_LABEL;
+    const count = new Map<string, number>();
+    staff.forEach((s) => count.set(typeOf(s), (count.get(typeOf(s)) || 0) + 1));
+    const known = Object.keys(STAFF_TYPE_COLORS);
+    const types = [
+      ...known.filter((t) => count.has(t)),
+      ...Array.from(count.keys()).filter((t) => !known.includes(t)),
+    ].map((label) => ({ label, value: count.get(label) || 0 }));
 
-    const perDivision = regular.map((div) => {
-      const members = assignedStaff.filter((s) => s.divisionId === div.id);
-      const byType = new Map<string, number>();
-      members.forEach((m) => byType.set(typeOf(m), (byType.get(typeOf(m)) || 0) + 1));
-      return {
-        div,
-        members,
-        count: members.length,
-        byType,
-        groupHeads: members.filter((m) => m.leadershipRole === 'หัวหน้ากลุ่ม'),
-        sectionHeads: members.filter((m) => m.leadershipRole === 'หัวหน้าฝ่าย'),
-        offsite: members.filter((m) => Boolean((m.workLocation || '').trim())),
-      };
+    // เรียงช่องตามหัวหน้าก่อน แล้วตามประเภท เพื่อให้สีเดียวกันอยู่ติดกัน
+    const order = new Map(types.map((t, i) => [t.label, i]));
+    const sortSeats = (list: StaffMember[]) =>
+      [...list].sort(
+        (a, b) =>
+          getLeadershipRank(a.leadershipRole) - getLeadershipRank(b.leadershipRole) ||
+          (order.get(typeOf(a)) ?? 0) - (order.get(typeOf(b)) ?? 0)
+      );
+
+    const groups = regular.map((div) => {
+      const members = staff.filter((s) => s.divisionId === div.id);
+      const sections = div.sections || [];
+      const secIds = new Set(sections.map((s) => s.id));
+      const loose = members.filter((m) => !m.sectionId || !secIds.has(m.sectionId));
+      const rows = sections.map((sec) => ({
+        id: sec.id,
+        name: sec.name,
+        members: sortSeats(members.filter((m) => m.sectionId === sec.id)),
+      }));
+      if (loose.length > 0 || sections.length === 0) {
+        rows.unshift({ id: '', name: sections.length ? 'ไม่ระบุฝ่าย' : '', members: sortSeats(loose) });
+      }
+      return { div, members, rows, heads: sortSeats(members.filter((m) => m.leadershipRole)) };
     });
 
-    const maxCount = Math.max(1, ...perDivision.map((p) => p.count));
-    const avg = regular.length ? assignedStaff.length / regular.length : 0;
-
-    const typeTotals = new Map<string, number>();
-    staff.forEach((s) => typeTotals.set(typeOf(s), (typeTotals.get(typeOf(s)) || 0) + 1));
-    const orderedTypes = [
-      ...Object.keys(STAFF_TYPE_COLORS).filter((t) => typeTotals.has(t)),
-      ...Array.from(typeTotals.keys()).filter((t) => !(t in STAFF_TYPE_COLORS)),
-    ];
-    const typeSegments = orderedTypes.map((label) => ({
-      label,
-      value: typeTotals.get(label) || 0,
-      color: label === NO_TYPE_LABEL ? STAFF_TYPE_FALLBACK_COLOR : getStaffTypeColor(label),
-    }));
-
-    const roleTotals = new Map<string, number>();
+    const roleMap = new Map<string, Map<string, number>>();
     staff.forEach((s) => {
-      const key = (s.role || '').trim() || 'ไม่ระบุตำแหน่ง';
-      roleTotals.set(key, (roleTotals.get(key) || 0) + 1);
+      const role = (s.role || '').trim() || 'ไม่ระบุตำแหน่ง';
+      const row = roleMap.get(role) || new Map<string, number>();
+      row.set(typeOf(s), (row.get(typeOf(s)) || 0) + 1);
+      roleMap.set(role, row);
     });
-    const topRoles = Array.from(roleTotals.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'th'))
-      .slice(0, 8);
-    const roleKinds = roleTotals.size;
+    const roles = Array.from(roleMap.entries())
+      .map(([role, byType]) => ({
+        role,
+        byType,
+        total: Array.from(byType.values()).reduce((a, b) => a + b, 0),
+      }))
+      .sort((a, b) => b.total - a.total || a.role.localeCompare(b.role, 'th'));
 
-    const offsiteGroups = new Map<string, StaffMember[]>();
-    assignedStaff.forEach((s) => {
-      const loc = (s.workLocation || '').trim();
-      if (loc) offsiteGroups.set(loc, [...(offsiteGroups.get(loc) || []), s]);
-    });
-    const offsiteTotal = Array.from(offsiteGroups.values()).reduce((n, g) => n + g.length, 0);
+    const offsite = new Map<string, StaffMember[]>();
+    staff
+      .filter((s) => ids.has(s.divisionId) && isOffsite(s))
+      .forEach((s) => {
+        const loc = s.workLocation!.trim();
+        offsite.set(loc, [...(offsite.get(loc) || []), s]);
+      });
 
-    const groupHeadCount = assignedStaff.filter((s) => s.leadershipRole === 'หัวหน้ากลุ่ม').length;
-    const sectionHeadCount = assignedStaff.filter((s) => s.leadershipRole === 'หัวหน้าฝ่าย').length;
-
-    const emptyDivs = perDivision.filter((p) => p.count === 0);
-    const noHeadDivs = perDivision.filter(
-      (p) => p.count > 0 && p.groupHeads.length === 0 && p.sectionHeads.length === 0
-    );
-    const populated = perDivision.filter((p) => p.count > 0);
-    const largest = populated.length
-      ? populated.reduce((a, b) => (b.count > a.count ? b : a))
-      : null;
-    const smallest = populated.length
-      ? populated.reduce((a, b) => (b.count < a.count ? b : a))
-      : null;
-
-    return {
-      regular,
-      assignedCount: assignedStaff.length,
-      pending,
-      percent,
-      perDivision,
-      maxCount,
-      avg,
-      typeSegments,
-      topRoles,
-      roleKinds,
-      offsiteGroups,
-      offsiteTotal,
-      groupHeadCount,
-      sectionHeadCount,
-      emptyDivs,
-      noHeadDivs,
-      largest,
-      smallest,
-    };
+    return { regular, pending: sortSeats(pending), assigned, types, groups, roles, offsite };
   }, [divisions, staff]);
 
-  const insights: Array<{
-    tone: 'warn' | 'ok' | 'info';
-    title: string;
-    detail: string;
-    action?: { label: string; onClick: () => void };
-  }> = [];
+  const total = staff.length;
+  const pendingCount = data.pending.length;
+  const percent = total ? Math.floor((data.assigned / total) * 100) : 0;
+  const maxCell = Math.max(1, ...data.roles.flatMap((r) => Array.from(r.byType.values())));
 
-  if (staff.length === 0) {
-    insights.push({
-      tone: 'info',
-      title: 'ยังไม่มีรายชื่อในระบบ',
-      detail: 'เพิ่มเจ้าหน้าที่ทีละคนหรือนำเข้าหลายรายชื่อเพื่อเริ่มจัดสรร',
-    });
-  } else {
-    if (data.pending > 0) {
-      insights.push({
-        tone: 'warn',
-        title: `ยังมี ${data.pending} คนรอจัดสรรกลุ่มงาน`,
-        detail: `คิดเป็น ${100 - data.percent}% ของอัตรากำลังทั้งหมด ลากวางเข้ากลุ่มงานบนบอร์ดได้เลย`,
-        action: { label: 'ไปจัดสรร', onClick: onOpenPending },
-      });
-    }
-    if (data.emptyDivs.length > 0) {
-      insights.push({
-        tone: 'warn',
-        title: `${data.emptyDivs.length} กลุ่มงานยังไม่มีผู้สังกัด`,
-        detail: data.emptyDivs.map((p) => `${p.div.num}) ${p.div.name}`).join(' · '),
-      });
-    }
-    if (data.noHeadDivs.length > 0) {
-      insights.push({
-        tone: 'warn',
-        title: `${data.noHeadDivs.length} กลุ่มงานยังไม่ระบุหัวหน้า`,
-        detail: data.noHeadDivs.map((p) => `${p.div.num}) ${p.div.name}`).join(' · '),
-      });
-    }
-    if (
-      data.largest &&
-      data.smallest &&
-      data.largest.div.id !== data.smallest.div.id &&
-      data.largest.count >= data.smallest.count * 2 &&
-      data.largest.count - data.smallest.count >= 3
-    ) {
-      insights.push({
-        tone: 'info',
-        title: 'อัตรากำลังต่างกันมากระหว่างกลุ่มงาน',
-        detail: `มากสุด ${data.largest.count} คน (${data.largest.div.num}) เทียบกับน้อยสุด ${data.smallest.count} คน (${data.smallest.div.num}) ค่าเฉลี่ย ${data.avg.toFixed(1)} คน/กลุ่ม`,
-      });
-    }
-    if (insights.length === 0) {
-      insights.push({
-        tone: 'ok',
-        title: 'การจัดสรรครบถ้วนเรียบร้อย',
-        detail: 'ทุกรายชื่อมีสังกัด ทุกกลุ่มงานมีผู้สังกัดและหัวหน้าแล้ว พร้อมพิมพ์รายงาน',
-        action: { label: 'เปิดหน้ารายงาน', onClick: onOpenReport },
-      });
-    }
+  const empty = data.groups.filter((g) => g.members.length === 0);
+  const noHead = data.groups.filter((g) => g.members.length > 0 && g.heads.length === 0);
+  const names = (list: typeof data.groups) => `กลุ่มงานที่ ${list.map((g) => g.div.num).join(', ')}`;
+  const checks: Array<{ title: string; detail: string }> = [];
+  if (pendingCount > 0)
+    checks.push({ title: `${pendingCount} คนยังไม่มีกลุ่มงาน`, detail: 'คลิกช่องสีเพื่อกำหนดทีละคน หรือลากวางบนบอร์ด' });
+  if (empty.length > 0) checks.push({ title: `${empty.length} กลุ่มงานยังไม่มีคน`, detail: names(empty) });
+  if (noHead.length > 0) checks.push({ title: `${noHead.length} กลุ่มงานยังไม่มีหัวหน้า`, detail: names(noHead) });
+
+  if (total === 0) {
+    return (
+      <div className={`${PANEL} p-12 text-center`}>
+        <h1 className="font-heading text-xl font-semibold text-slate-900">ยังไม่มีรายชื่อ</h1>
+        <p className="mt-2 text-sm text-slate-500">กด “เพิ่มเจ้าหน้าที่” หรือ “นำเข้า” ที่แถบด้านบนเพื่อเริ่มต้น</p>
+      </div>
+    );
   }
 
-  const kpis = [
-    {
-      label: 'อัตรากำลังทั้งหมด',
-      value: staff.length,
-      hint: `${data.regular.length} กลุ่มงานในสังกัด`,
-      tone: 'text-slate-900',
-      icon: <Users className="w-4 h-4" />,
-      chip: 'bg-slate-100 text-slate-600',
-    },
-    {
-      label: 'จัดสรรแล้ว',
-      value: data.assignedCount,
-      hint: `เฉลี่ย ${data.avg.toFixed(1)} คน/กลุ่มงาน`,
-      tone: 'text-blue-700',
-      icon: <CheckCircle2 className="w-4 h-4" />,
-      chip: 'bg-blue-50 text-blue-700',
-    },
-    {
-      label: 'หัวหน้ากลุ่ม / ฝ่าย',
-      value: `${data.groupHeadCount} / ${data.sectionHeadCount}`,
-      hint: 'ผู้รับผิดชอบกลุ่มงานที่ระบุแล้ว',
-      tone: 'text-indigo-700',
-      icon: <Crown className="w-4 h-4" />,
-      chip: 'bg-indigo-50 text-indigo-700',
-    },
-    {
-      label: 'ปฏิบัติงานที่อื่น',
-      value: data.offsiteTotal,
-      hint: `${data.offsiteGroups.size} สถานที่`,
-      tone: data.offsiteTotal > 0 ? 'text-amber-700' : 'text-slate-700',
-      icon: <MapPin className="w-4 h-4" />,
-      chip: 'bg-amber-50 text-amber-700',
-    },
-  ];
+  const button =
+    'inline-flex items-center gap-2 font-heading text-sm font-medium px-4 py-2.5 rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+
+  const sectionTitle = (title: string, note?: ReactNode) => (
+    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+      <h2 className="font-heading text-base font-semibold text-slate-900">{title}</h2>
+      {note && <p className="text-xs text-slate-500">{note}</p>}
+    </div>
+  );
 
   return (
-    <div className="space-y-5">
-      {/* แถวบน: วงแหวนความคืบหน้า + ข้อสังเกต */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Card
-          title="ความคืบหน้าการจัดสรร"
-          subtitle="สัดส่วนผู้ที่มีสังกัดกลุ่มงานแล้ว"
-          icon={<ShieldCheck className="w-4 h-4" />}
-          className="xl:col-span-5"
-        >
-          <div className="flex flex-col sm:flex-row items-center gap-6">
-            <ProgressRing percent={data.percent} />
-            <div className="grid grid-cols-2 gap-3 w-full">
-              {kpis.map((k) => (
-                <div
-                  key={k.label}
-                  className="rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2.5 min-w-0"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${k.chip}`}
-                    >
-                      {k.icon}
-                    </span>
-                    <span className="text-[11px] text-slate-500 leading-tight truncate">
-                      {k.label}
-                    </span>
-                  </div>
-                  <div
-                    className={`mt-1.5 font-heading text-xl font-bold tabular-nums leading-none ${k.tone}`}
-                  >
-                    {k.value}
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-400 truncate">{k.hint}</div>
-                </div>
-              ))}
+    <div className="space-y-6">
+      {/* สถานะการจัดสรร */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-2">
+        <div>
+          <h1 className="font-heading text-3xl sm:text-4xl font-semibold text-slate-900 tabular-nums">
+            {pendingCount > 0 ? `รอจัดสรร ${pendingCount} จาก ${total} คน` : `จัดสรรครบทั้ง ${total} คน`}
+          </h1>
+          <div className="mt-3 flex items-center gap-3">
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              aria-label="สัดส่วนที่จัดสรรแล้ว"
+              className="h-2 w-56 sm:w-80 rounded-full bg-slate-200 overflow-hidden"
+            >
+              <div className="h-full rounded-full bg-blue-600 transition-[width] duration-500" style={{ width: `${percent}%` }} />
             </div>
+            <span className="text-sm text-slate-600 tabular-nums">จัดสรรแล้ว {percent}%</span>
           </div>
-        </Card>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {pendingCount > 0 && (
+            <button type="button" onClick={onOpenPending} className={`${button} bg-blue-700 hover:bg-blue-800 text-white`}>
+              จัดสรรบนบอร์ด <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+          <button type="button" onClick={onOpenReport} className={`${button} bg-white hover:bg-slate-50 text-slate-700 border border-slate-200`}>
+            <FileText className="w-4 h-4" /> ดูรายงาน
+          </button>
+        </div>
+      </div>
 
-        <Card
-          title="ข้อสังเกตและสิ่งที่ควรตรวจสอบ"
-          subtitle="สรุปอัตโนมัติจากข้อมูลปัจจุบัน"
-          icon={<AlertTriangle className="w-4 h-4" />}
-          className="xl:col-span-7"
-          delay={60}
-        >
-          <ul className="space-y-2.5">
-            {insights.map((item, idx) => (
-              <li
-                key={idx}
-                className={`flex items-start gap-3 rounded-xl border px-3.5 py-3 ${
-                  item.tone === 'warn'
-                    ? 'bg-amber-50/70 border-amber-200/80'
-                    : item.tone === 'ok'
-                      ? 'bg-emerald-50/70 border-emerald-200/80'
-                      : 'bg-blue-50/60 border-blue-200/70'
-                }`}
-              >
-                <span
-                  className={`mt-0.5 shrink-0 ${
-                    item.tone === 'warn'
-                      ? 'text-amber-600'
-                      : item.tone === 'ok'
-                        ? 'text-emerald-600'
-                        : 'text-blue-600'
+      {/* ผังกำลังคน */}
+      <section className={`${PANEL} overflow-hidden`} aria-label="ผังกำลังคน">
+        <div className="px-5 py-4 border-b border-slate-200 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            {data.types.map((t) => {
+              const on = focusType === t.label;
+              return (
+                <button
+                  key={t.label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setFocusType(on ? null : t.label)}
+                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                    on ? 'border-slate-800 bg-slate-100' : 'border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  {item.tone === 'ok' ? (
-                    <CheckCircle2 className="w-4 h-4" />
-                  ) : (
-                    <AlertTriangle className="w-4 h-4" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="font-heading text-sm font-semibold text-slate-900">
-                    {item.title}
-                  </div>
-                  <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    {item.detail}
-                  </div>
-                </div>
-                {item.action && (
+                  <span className="w-3 h-3 rounded-[3px]" style={{ backgroundColor: getStaffTypeColor(t.label) }} />
+                  <span className="text-slate-700">{t.label}</span>
+                  <strong className="font-heading font-semibold text-slate-900 tabular-nums">{t.value}</strong>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-slate-500">
+            1 ช่อง = 1 คน คลิกเพื่อแก้ไข วงกลมมีขอบคือหัวหน้า ช่องโปร่งคือปฏิบัติงานที่อื่น กดประเภทด้านบนเพื่อเน้นสี
+          </p>
+        </div>
+
+        {pendingCount > 0 && (
+          <div className="px-5 py-4 bg-amber-50 border-b border-amber-200">
+            <div className="flex items-baseline justify-between mb-2.5">
+              <h2 className="font-heading text-sm font-semibold text-slate-900">รอจัดสรร</h2>
+              <span className="font-heading font-semibold text-amber-700 tabular-nums">{pendingCount} คน</span>
+            </div>
+            <Seats members={data.pending} focusType={focusType} onTip={setTip} onOpen={onOpenStaff} />
+          </div>
+        )}
+
+        <ul className="divide-y divide-slate-200">
+          {data.groups.map((g) => (
+            <li key={g.div.id} className="grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)_4.5rem] gap-x-5 gap-y-2 px-5 py-3.5">
+              <div className="flex gap-3 min-w-0">
+                <span className="font-heading text-lg font-semibold text-blue-700 w-5 shrink-0 tabular-nums">{g.div.num}</span>
+                <div className="min-w-0">
                   <button
                     type="button"
-                    onClick={item.action.onClick}
-                    className="shrink-0 inline-flex items-center gap-1 font-heading text-xs font-medium text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 border border-slate-200/90 px-2.5 py-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    onClick={() => onOpenDivision(g.div.id)}
+                    className="text-left text-sm font-medium text-slate-900 hover:text-blue-700 hover:underline underline-offset-4"
                   >
-                    {item.action.label}
-                    <ArrowRight className="w-3 h-3" />
+                    {g.div.name}
                   </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </div>
-
-      {/* แถวกลาง: อัตรากำลังรายกลุ่มงาน + ประเภทบุคลากร */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Card
-          title="อัตรากำลังรายกลุ่มงาน"
-          subtitle="แยกสีตามประเภทบุคลากร · เส้นประคือค่าเฉลี่ย · คลิกเพื่อเปิดกลุ่มงาน"
-          icon={<Users className="w-4 h-4" />}
-          className="xl:col-span-8"
-          delay={100}
-        >
-          {data.regular.length === 0 ? (
-            <p className="text-sm text-slate-400 py-6 text-center">ยังไม่มีกลุ่มงาน</p>
-          ) : (
-            <ul className="space-y-3">
-              {data.perDivision.map(({ div, count, byType }) => {
-                const widthPct = (count / data.maxCount) * 100;
-                const avgPct = (data.avg / data.maxCount) * 100;
-                return (
-                  <li key={div.id}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDivision(div.id)}
-                      className="group w-full text-left rounded-xl px-2 py-1.5 -mx-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-800 font-heading text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0">
-                            {div.num}
-                          </span>
-                          <span className="text-[13px] text-slate-800 truncate group-hover:text-blue-700 transition-colors">
-                            {div.name}
-                          </span>
-                        </div>
-                        <span className="font-heading text-sm font-semibold tabular-nums text-slate-900 shrink-0">
-                          {count}
-                          <span className="text-xs font-normal text-slate-400"> คน</span>
-                        </span>
-                      </div>
-                      <div className="relative mt-1.5 h-3 rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className="absolute inset-y-0 left-0 flex rounded-full overflow-hidden"
-                          style={{
-                            width: barsReady ? `${widthPct}%` : '0%',
-                            transition: 'width 0.8s cubic-bezier(0.22, 1, 0.36, 1)',
-                          }}
-                        >
-                          {Array.from(byType.entries()).map(([label, n]) => (
-                            <span
-                              key={label}
-                              title={`${label}: ${n} คน`}
-                              style={{
-                                width: `${(n / Math.max(count, 1)) * 100}%`,
-                                backgroundColor:
-                                  label === NO_TYPE_LABEL
-                                    ? STAFF_TYPE_FALLBACK_COLOR
-                                    : getStaffTypeColor(label),
-                              }}
-                            />
-                          ))}
-                        </div>
-                        {data.avg > 0 && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute inset-y-0 border-l border-dashed border-slate-500/70"
-                            style={{ left: `${avgPct}%` }}
-                          />
-                        )}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-
-        <Card
-          title="ประเภทบุคลากร"
-          subtitle="ภาพรวมทุกรายชื่อ"
-          icon={<UserCog className="w-4 h-4" />}
-          className="xl:col-span-4"
-          delay={140}
-        >
-          <div className="flex flex-col items-center justify-center gap-5 flex-1">
-            <Donut segments={data.typeSegments} total={staff.length} />
-            <ul className="w-full space-y-1.5">
-              {data.typeSegments.map((seg) => (
-                <li key={seg.label} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: seg.color }}
-                    />
-                    <span className="text-slate-700 truncate">{seg.label}</span>
-                  </span>
-                  <span className="tabular-nums text-slate-900 font-medium shrink-0">
-                    {seg.value}
-                    <span className="text-xs text-slate-400 font-normal">
-                      {' '}
-                      · {staff.length ? Math.round((seg.value / staff.length) * 100) : 0}%
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Card>
-      </div>
-
-      {/* แถวล่าง: หัวหน้า / ตำแหน่ง */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Card
-          title="หัวหน้ากลุ่มงาน"
-          subtitle="ตรวจสอบว่าทุกกลุ่มงานมีผู้รับผิดชอบ"
-          icon={<Crown className="w-4 h-4" />}
-          className="xl:col-span-7"
-          delay={180}
-        >
-          <ul className="divide-y divide-slate-100">
-            {data.perDivision.map(({ div, count, groupHeads, sectionHeads }) => (
-              <li key={div.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-4">
-                <div className="flex items-center gap-2 sm:w-[44%] min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-heading text-[11px] font-bold tabular-nums flex items-center justify-center shrink-0">
-                    {div.num}
-                  </span>
-                  <span className="text-[13px] text-slate-700 truncate">{div.name}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
-                  {groupHeads.map((h) => (
-                    <span
-                      key={h.id}
-                      className="inline-flex items-center gap-1 text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200/80 rounded-full px-2.5 py-0.5"
-                    >
-                      <Crown className="w-3 h-3" aria-hidden="true" />
-                      {h.name}
-                    </span>
-                  ))}
-                  {sectionHeads.map((h) => (
-                    <span
-                      key={h.id}
-                      className="inline-flex items-center gap-1 text-xs font-medium bg-indigo-50 text-indigo-800 border border-indigo-200/80 rounded-full px-2.5 py-0.5"
-                    >
-                      <Crown className="w-3 h-3" aria-hidden="true" />
-                      {h.name}
-                    </span>
-                  ))}
-                  {groupHeads.length + sectionHeads.length === 0 && (
-                    <span
-                      className={`text-xs rounded-full px-2.5 py-0.5 ${
-                        count === 0
-                          ? 'text-slate-400 bg-slate-50 border border-slate-200/80'
-                          : 'text-amber-800 bg-amber-50 border border-amber-200/80 font-medium'
-                      }`}
-                    >
-                      {count === 0 ? 'ยังไม่มีผู้สังกัด' : 'ยังไม่ระบุหัวหน้า'}
-                    </span>
+                  {g.heads.length > 0 && (
+                    <p className="text-xs text-slate-500 mt-0.5">หัวหน้า {g.heads.map((h) => h.name).join(', ')}</p>
                   )}
                 </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+              </div>
+              <div className="order-last col-span-2 pl-8 md:order-none md:col-span-1 md:pl-0 space-y-2 min-w-0 self-center">
+                {g.members.length === 0 && g.rows.every((r) => !r.name) ? (
+                  <div className="h-4 rounded-[4px] border border-dashed border-slate-300" aria-label="ยังไม่มีคน" />
+                ) : (
+                  g.rows.map((row) => (
+                    <div key={row.id} className={row.name ? 'sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] gap-3 items-center' : ''}>
+                      {row.name && <p className="text-xs text-slate-600 truncate" title={row.name}>{row.name}</p>}
+                      {row.members.length > 0 ? (
+                        <Seats members={row.members} focusType={focusType} onTip={setTip} onOpen={onOpenStaff} />
+                      ) : (
+                        <div className="h-4 rounded-[4px] border border-dashed border-slate-300" aria-label="ยังไม่มีคน" />
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+              <p className="text-right self-start md:self-center text-sm text-slate-500 tabular-nums">
+                <strong className="font-heading text-lg font-semibold text-slate-900">{g.members.length}</strong> คน
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-        <Card
-          title="ตำแหน่งที่มากที่สุด"
-          subtitle={`${data.roleKinds} ตำแหน่งในระบบ · แสดง 8 อันดับแรก`}
-          icon={<UserCog className="w-4 h-4" />}
-          className="xl:col-span-5"
-          delay={220}
-        >
-          <ul className="space-y-2.5">
-            {data.topRoles.map(([role, n]) => (
-              <li key={role}>
-                <div className="flex items-center justify-between gap-3 text-[13px]">
-                  <span className="text-slate-700 truncate">{role}</span>
-                  <span className="tabular-nums font-medium text-slate-900 shrink-0">{n}</span>
-                </div>
-                <div className="mt-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-blue-400 to-blue-700"
-                    style={{
-                      width: barsReady ? `${(n / data.topRoles[0][1]) * 100}%` : '0%',
-                      transition: 'width 0.8s cubic-bezier(0.22, 1, 0.36, 1)',
-                    }}
-                  />
-                </div>
-              </li>
-            ))}
-            {data.topRoles.length === 0 && (
-              <li className="text-sm text-slate-400 py-4 text-center">ยังไม่มีข้อมูลตำแหน่ง</li>
-            )}
-          </ul>
-        </Card>
-      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_24rem] gap-6 items-start">
+        {/* ตำแหน่ง x ประเภท */}
+        <section className={`${PANEL} p-5 min-w-0`}>
+          {sectionTitle('ตำแหน่งแยกตามประเภท', `${data.roles.length} ตำแหน่ง`)}
+          <div className="overflow-x-auto subtle-scrollbar">
+            <table className="w-full text-sm border-separate border-spacing-y-0.5">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th className="text-left font-medium py-2">ตำแหน่ง</th>
+                  {data.types.map((t) => (
+                    <th key={t.label} className="font-medium px-2 py-2 w-24 align-bottom">{t.label}</th>
+                  ))}
+                  <th className="text-right font-medium py-2 w-14">รวม</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.roles.map((r) => (
+                  <tr key={r.role}>
+                    <th scope="row" className="text-left font-normal text-slate-700 py-1 pr-3">{r.role}</th>
+                    {data.types.map((t) => {
+                      const n = r.byType.get(t.label) || 0;
+                      return (
+                        <td key={t.label} className="relative text-center tabular-nums px-2">
+                          {n > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-x-1 inset-y-0 rounded-md"
+                              style={{ backgroundColor: getStaffTypeColor(t.label), opacity: 0.1 + 0.25 * (n / maxCell) }}
+                            />
+                          )}
+                          <span className={`relative ${n ? 'font-medium text-slate-900' : 'text-slate-300'}`}>{n || '–'}</span>
+                        </td>
+                      );
+                    })}
+                    <td className="text-right font-heading font-semibold text-slate-900 tabular-nums">{r.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-      {/* แถวท้าย: ปฏิบัติงานที่อื่น + ประวัติ */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <Card
-          title="ปฏิบัติงานที่อื่น"
-          subtitle="สังกัดกลุ่มงานแล้วแต่ปฏิบัติงานนอกพื้นที่"
-          icon={<MapPin className="w-4 h-4" />}
-          className="xl:col-span-6"
-          delay={260}
-        >
-          {data.offsiteGroups.size === 0 ? (
-            <div className="flex items-center gap-2.5 text-sm text-slate-500 py-4">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              ทุกคนที่จัดสรรแล้วปฏิบัติงานตามสังกัด
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {Array.from(data.offsiteGroups.entries()).map(([loc, people]) => (
-                <li key={loc} className="rounded-xl border border-amber-200/70 bg-amber-50/50 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-heading text-sm font-semibold text-amber-900 min-w-0">
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{loc}</span>
-                    </span>
-                    <span className="text-xs font-medium text-amber-800 tabular-nums shrink-0">
-                      {people.length} คน
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {people.map((p) => (
-                      <span
-                        key={p.id}
-                        className="text-xs bg-white text-slate-700 border border-slate-200/80 rounded-full px-2.5 py-0.5"
-                      >
-                        {p.name}
-                      </span>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card
-          title="การเปลี่ยนแปลงล่าสุด"
-          subtitle="บันทึกในเครื่องนี้ · ย้อนกลับได้ด้วย Ctrl+Z"
-          icon={<History className="w-4 h-4" />}
-          className="xl:col-span-6"
-          delay={300}
-        >
-          {activity.length === 0 ? (
-            <div className="flex items-center gap-2.5 text-sm text-slate-500 py-4">
-              <Clock className="w-4 h-4 text-slate-400 shrink-0" />
-              ยังไม่มีการเปลี่ยนแปลง เริ่มลากรายชื่อเข้ากลุ่มงานแล้วรายการจะแสดงที่นี่
-            </div>
-          ) : (
-            <ol className="relative space-y-3 before:absolute before:left-[13px] before:top-2 before:bottom-2 before:w-px before:bg-slate-200">
-              {activity.slice(0, 8).map((entry) => {
-                const meta = ACTIVITY_ICON[entry.kind];
-                return (
-                  <li key={entry.id} className="relative flex items-start gap-3">
-                    <span
-                      className={`relative z-10 w-7 h-7 rounded-full flex items-center justify-center shrink-0 ring-4 ring-white ${meta.tone}`}
-                    >
-                      {meta.icon}
-                    </span>
-                    <div className="min-w-0 pt-0.5">
-                      <p className="text-[13px] text-slate-800 leading-snug">{entry.text}</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {formatRelativeThai(entry.ts)}
-                      </p>
+        <div className="space-y-6 min-w-0">
+          <section className={`${PANEL} p-5`}>
+            {sectionTitle('สิ่งที่ต้องทำต่อ')}
+            {checks.length === 0 ? (
+              <p className="flex gap-2 text-sm text-slate-700">
+                <CheckCircle2 className="w-4 h-4 mt-0.5 text-emerald-600 shrink-0" />
+                ทุกคนมีกลุ่มงาน และทุกกลุ่มมีหัวหน้าแล้ว พิมพ์รายงานได้เลย
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {checks.map((c) => (
+                  <li key={c.title} className="flex gap-2.5">
+                    <TriangleAlert className="w-4 h-4 mt-0.5 text-amber-600 shrink-0" />
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">{c.title}</p>
+                      <p className="text-xs text-slate-500">{c.detail}</p>
                     </div>
                   </li>
-                );
-              })}
-            </ol>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {data.offsite.size > 0 && (
+            <section className={`${PANEL} p-5`}>
+              {sectionTitle('ปฏิบัติงานที่อื่น')}
+              <ul className="space-y-3">
+                {Array.from(data.offsite.entries()).map(([loc, people]) => (
+                  <li key={loc}>
+                    <p className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
+                      <MapPin className="w-3.5 h-3.5 text-amber-600" /> {loc}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">{people.map((p) => p.name).join(', ')}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-        </Card>
+        </div>
       </div>
+
+      {tip && (
+        <div
+          aria-hidden="true"
+          className="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-full rounded-lg bg-slate-900 text-white text-xs px-3 py-2 shadow-lg whitespace-nowrap"
+          style={{ left: Math.min(Math.max(tip.x, 130), window.innerWidth - 130), top: tip.y - 8 }}
+        >
+          <p className="font-semibold">{tip.member.name}</p>
+          <p className="opacity-80">{tip.member.role || 'ไม่ระบุตำแหน่ง'}</p>
+          <p className="opacity-80">{typeOf(tip.member)}</p>
+        </div>
+      )}
     </div>
   );
 }
