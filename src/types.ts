@@ -1,8 +1,14 @@
+export interface SubSection {
+  id: string;
+  name: string;
+}
+
 export interface Division {
   id: string;
   num: string;
   name: string;
   isPool?: boolean;
+  sections?: SubSection[];
 }
 
 export type LeadershipRole = '' | 'หัวหน้ากลุ่ม' | 'หัวหน้าฝ่าย';
@@ -13,6 +19,7 @@ export interface StaffMember {
   role: string;
   staffType: string;
   divisionId: string;
+  sectionId?: string;
   leadershipRole?: LeadershipRole;
   workLocation?: string;
 }

@@ -51,6 +51,29 @@ export function formatDivisionOptionLabel(div: Division, shortPool = false): str
   return `${div.num}) ${div.name}`;
 }
 
+export const SECTION_VALUE_DELIMITER = '::';
+
+export function encodeAssignmentTarget(divisionId: string, sectionId = ''): string {
+  if (!sectionId || divisionId === 'unassigned') return divisionId;
+  return `${divisionId}${SECTION_VALUE_DELIMITER}${sectionId}`;
+}
+
+export function decodeAssignmentTarget(value: string): {
+  divisionId: string;
+  sectionId: string;
+} {
+  const idx = value.indexOf(SECTION_VALUE_DELIMITER);
+  if (idx === -1) {
+    return { divisionId: value, sectionId: '' };
+  }
+  const divisionId = value.slice(0, idx);
+  const sectionId = value.slice(idx + SECTION_VALUE_DELIMITER.length);
+  return {
+    divisionId,
+    sectionId: divisionId === 'unassigned' ? '' : sectionId,
+  };
+}
+
 const THAI_PREFIXES = [
   'ว่าที่ร้อยเอกหญิง',
   'ว่าที่ร้อยเอก',

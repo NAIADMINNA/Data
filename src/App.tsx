@@ -6,48 +6,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  BarChart3,
   CheckCircle2,
   CloudUpload,
   Download,
   ExternalLink,
   FileSpreadsheet,
-  FileText,
-  LayoutGrid,
   Loader2,
-  Moon,
   Plus,
   RefreshCw,
-  Redo2,
   RotateCcw,
   Search,
-  Sun,
-  Table2,
   Trash2,
-  Undo2,
   Upload,
-  Users,
   X,
 } from 'lucide-react';
 import { AppsScriptModal } from './components/AppsScriptModal';
 import { BoardView } from './components/BoardView';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
-import { DashboardView } from './components/DashboardView';
 import { DivisionModal } from './components/DivisionModal';
-import { ReportView } from './components/ReportView';
 import { StaffModal } from './components/StaffModal';
 import { TableView } from './components/TableView';
 import { ToastContainer } from './components/ToastContainer';
 import { WorkLocationModal } from './components/WorkLocationModal';
 import {
-  ACTIVITY_STORAGE_KEY,
   DIVISIONS,
   DIVISIONS_STORAGE_KEY,
   formatDivisionOptionLabel,
   INITIAL_STAFF,
   STORAGE_KEY,
-  THEME_STORAGE_KEY,
 } from './constants/divisions';
 import {
   getConfiguredWebAppUrl,
@@ -56,53 +43,22 @@ import {
   saveToAppsScript,
   SheetConnectionInfo,
 } from './services/appsScriptSync';
-import {
-  ActivityEntry,
-  ActivityKind,
-  Division,
-  LeadershipRole,
-  StaffMember,
-  ToastAction,
-  ToastMessage,
-  ViewMode,
-  WorkspaceSnapshot,
-} from './types';
+import { Division, LeadershipRole, StaffMember, SubSection, ToastMessage, ViewMode } from './types';
 
-const HISTORY_LIMIT = 60;
-const ACTIVITY_LIMIT = 100;
-
-type Theme = 'light' | 'dark';
-
-function loadTheme(): Theme {
-  try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
-    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
-  } catch {
-    // ignore
+function parseStoredSections(raw: unknown): SubSection[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: SubSection[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    result.push({ id, name });
   }
-  return 'light';
-}
-
-function loadActivity(): ActivityEntry[] {
-  try {
-    const raw = localStorage.getItem(ACTIVITY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (e): e is ActivityEntry =>
-          Boolean(e) &&
-          typeof e.id === 'string' &&
-          typeof e.ts === 'number' &&
-          typeof e.text === 'string' &&
-          typeof e.kind === 'string'
-      )
-      .slice(0, ACTIVITY_LIMIT);
-  } catch {
-    return [];
-  }
+  return result;
 }
 
 function loadLocalDivisions(): Division[] {
@@ -121,11 +77,15 @@ function loadLocalDivisions(): Division[] {
             (item as Record<string, unknown>).id !== 'unassigned' &&
             !(item as Record<string, unknown>).isPool
         )
-        .map((item, idx) => ({
-          id: item.id as string,
-          num: String(idx + 1),
-          name: (item.name as string).trim() || `กลุ่มงานที่ ${idx + 1}`,
-        }));
+        .map((item, idx) => {
+          const sections = parseStoredSections(item.sections);
+          return {
+            id: item.id as string,
+            num: String(idx + 1),
+            name: (item.name as string).trim() || `กลุ่มงานที่ ${idx + 1}`,
+            ...(sections.length > 0 ? { sections } : {}),
+          };
+        });
       return [DIVISIONS[0], ...validRegular];
     }
     return DIVISIONS;
@@ -148,7 +108,8 @@ const LEGACY_SAMPLE_NAMES = new Set([
   'นางสาวพิมพ์ชนก ศรีสุข',
 ]);
 
-function loadLocalStaff(validDivisionIds: Set<string>): StaffMember[] {
+function loadLocalStaff(divisions: Division[]): StaffMember[] {
+  const divMap = new Map(divisions.map((d) => [d.id, d]));
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_STAFF;
@@ -165,13 +126,22 @@ function loadLocalStaff(validDivisionIds: Set<string>): StaffMember[] {
         )
         .map((item) => {
           const rawDivId = item.divisionId as string;
-          const safeDivId = validDivisionIds.has(rawDivId) ? rawDivId : 'unassigned';
+          const targetDiv = divMap.get(rawDivId);
+          const safeDivId = targetDiv ? targetDiv.id : 'unassigned';
+          const rawSecId = typeof item.sectionId === 'string' ? item.sectionId.trim() : '';
+          const safeSecId =
+            safeDivId !== 'unassigned' &&
+            rawSecId &&
+            targetDiv?.sections?.some((sec) => sec.id === rawSecId)
+              ? rawSecId
+              : '';
           return {
             id: item.id as string,
             name: item.name as string,
             role: typeof item.role === 'string' ? item.role : '',
             staffType: typeof item.staffType === 'string' ? item.staffType : '',
             divisionId: safeDivId,
+            sectionId: safeSecId,
             leadershipRole: parseLeadershipRole(item.leadershipRole, safeDivId),
             workLocation:
               safeDivId !== 'unassigned' && typeof item.workLocation === 'string'
@@ -207,25 +177,13 @@ function loadLocalStaff(validDivisionIds: Set<string>): StaffMember[] {
   }
 }
 
-const VIEW_TABS: Array<{ mode: ViewMode; label: string; short: string; icon: typeof LayoutGrid }> = [
-  { mode: ViewMode.BOARD, label: 'บอร์ดจัดสรร', short: 'บอร์ด', icon: LayoutGrid },
-  { mode: ViewMode.TABLE, label: 'ตารางรวม', short: 'ตาราง', icon: Table2 },
-  { mode: ViewMode.DASHBOARD, label: 'แดชบอร์ด', short: 'ภาพรวม', icon: BarChart3 },
-  { mode: ViewMode.REPORT, label: 'รายงาน / พิมพ์', short: 'รายงาน', icon: FileText },
-];
-
-const ICON_BTN_BASE =
-  'items-center justify-center w-9 h-9 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
-
-const ICON_BTN = `inline-flex ${ICON_BTN_BASE}`;
-
 type SyncState = 'idle' | 'loading' | 'saving' | 'saved' | 'error';
 
 export default function App() {
   const [divisionsList, setDivisionsList] = useState<Division[]>(loadLocalDivisions);
   const [staffList, setStaffList] = useState<StaffMember[]>(() => {
     const initialDivs = loadLocalDivisions();
-    return loadLocalStaff(new Set(initialDivs.map((d) => d.id)));
+    return loadLocalStaff(initialDivs);
   });
   const [currentView, setCurrentView] = useState<ViewMode>(ViewMode.BOARD);
   const [searchQuery, setSearchQuery] = useState('');
@@ -248,6 +206,7 @@ export default function App() {
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [defaultModalDivisionId, setDefaultModalDivisionId] = useState('unassigned');
+  const [defaultModalSectionId, setDefaultModalSectionId] = useState('');
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [staffToDelete, setStaffToDelete] = useState<StaffMember | null>(null);
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
@@ -257,17 +216,6 @@ export default function App() {
 
   // Toast notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-
-  // Theme (light / dark)
-  const [theme, setTheme] = useState<Theme>(loadTheme);
-
-  // Undo / redo history + activity log
-  const pastRef = useRef<WorkspaceSnapshot[]>([]);
-  const futureRef = useRef<WorkspaceSnapshot[]>([]);
-  const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
-  const [activity, setActivity] = useState<ActivityEntry[]>(loadActivity);
-  const undoRef = useRef<() => void>(() => {});
-  const redoRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     latestDataRef.current = { divisions: divisionsList, staff: staffList };
@@ -290,80 +238,13 @@ export default function App() {
     }
   }, [staffList]);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // ignore
-    }
-  }, [theme]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(activity));
-    } catch {
-      // ignore
-    }
-  }, [activity]);
-
-  const pushToast = useCallback(
-    (title: string, variant: ToastMessage['variant'] = 'success', action?: ToastAction) => {
-      const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev.slice(-2), { id, title, variant, action }]);
-      window.setTimeout(
-        () => {
-          setToasts((prev) => prev.filter((t) => t.id !== id));
-        },
-        action ? 6000 : 2400
-      );
-    },
-    []
-  );
-
-  const syncHistoryCounts = useCallback(() => {
-    setHistoryCounts({ undo: pastRef.current.length, redo: futureRef.current.length });
+  const pushToast = useCallback((title: string, variant: ToastMessage['variant'] = 'success') => {
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, title, variant }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2400);
   }, []);
-
-  /** เก็บสถานะก่อนแก้ไข (สำหรับ Undo) และบันทึกลงประวัติการเปลี่ยนแปลง */
-  const recordChange = useCallback(
-    (label: string, kind: ActivityKind): WorkspaceSnapshot => {
-      const { divisions, staff } = latestDataRef.current;
-      const snap: WorkspaceSnapshot = { divisions, staff, label };
-      pastRef.current = [...pastRef.current.slice(-(HISTORY_LIMIT - 1)), snap];
-      futureRef.current = [];
-      setActivity((prev) =>
-        [
-          { id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, ts: Date.now(), kind, text: label },
-          ...prev,
-        ].slice(0, ACTIVITY_LIMIT)
-      );
-      syncHistoryCounts();
-      return snap;
-    },
-    [syncHistoryCounts]
-  );
-
-  const clearHistory = useCallback(() => {
-    pastRef.current = [];
-    futureRef.current = [];
-    syncHistoryCounts();
-  }, [syncHistoryCounts]);
-
-  /** ปุ่ม "เลิกทำ" บน toast: ใช้ได้เฉพาะเมื่อยังเป็นการเปลี่ยนแปลงล่าสุดอยู่ */
-  const makeUndoAction = useCallback(
-    (snap: WorkspaceSnapshot): ToastAction => ({
-      label: 'เลิกทำ',
-      onClick: () => {
-        if (pastRef.current[pastRef.current.length - 1] === snap) {
-          undoRef.current();
-        } else {
-          pushToast('มีการเปลี่ยนแปลงใหม่แล้ว ใช้ Ctrl+Z เพื่อย้อนทีละขั้น', 'info');
-        }
-      },
-    }),
-    [pushToast]
-  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -394,8 +275,6 @@ export default function App() {
         } else {
           setDivisionsList(loaded.divisions);
           setStaffList(loaded.staff);
-          latestDataRef.current = { divisions: loaded.divisions, staff: loaded.staff };
-          clearHistory();
         }
 
         saveConfiguredWebAppUrl(webAppUrl);
@@ -429,7 +308,7 @@ export default function App() {
         }
       }
     },
-    [editRevision, pushToast, clearHistory]
+    [editRevision, pushToast]
   );
 
   // Auto-connect on initial page load if Web App URL is configured (env / URL param / saved)
@@ -531,22 +410,36 @@ export default function App() {
     await performSaveToSheet(editRevision, true);
   };
 
+  const sectionNameLookup = useMemo(() => {
+    const map = new Map<string, string>();
+    divisionsList.forEach((d) => {
+      (d.sections || []).forEach((sec) => {
+        map.set(`${d.id}::${sec.id}`, sec.name);
+      });
+    });
+    return map;
+  }, [divisionsList]);
+
   const filteredStaff = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase();
     return staffList.filter((person) => {
       const workLoc = (person.workLocation || '').trim();
+      const secName = person.sectionId
+        ? sectionNameLookup.get(`${person.divisionId}::${person.sectionId}`) || ''
+        : '';
       const matchSearch =
         !keyword ||
         person.name.toLowerCase().includes(keyword) ||
         (person.role || '').toLowerCase().includes(keyword) ||
         (person.staffType || '').toLowerCase().includes(keyword) ||
         (person.leadershipRole || '').toLowerCase().includes(keyword) ||
+        secName.toLowerCase().includes(keyword) ||
         workLoc.toLowerCase().includes(keyword) ||
         (Boolean(workLoc) && 'ปฏิบัติงานที่อื่น'.includes(keyword));
       const matchDiv = filterDivision === 'ALL' || person.divisionId === filterDivision;
       return matchSearch && matchDiv;
     });
-  }, [staffList, searchQuery, filterDivision]);
+  }, [staffList, searchQuery, filterDivision, sectionNameLookup]);
 
   const visibleDivisions = useMemo(() => {
     return filterDivision === 'ALL'
@@ -561,6 +454,17 @@ export default function App() {
     });
     return counts;
   }, [staffList]);
+
+  const editingDivisionSectionCounts = useMemo(() => {
+    if (!editingDivision) return {};
+    const counts: Record<string, number> = {};
+    staffList.forEach((s) => {
+      if (s.divisionId === editingDivision.id && s.sectionId) {
+        counts[s.sectionId] = (counts[s.sectionId] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [editingDivision, staffList]);
 
   const recentWorkLocations = useMemo(() => {
     const set = new Set<string>();
@@ -588,15 +492,17 @@ export default function App() {
   );
   const nextDivisionNum = String(regularDivisionCount + 1);
 
-  const handleOpenAddModal = (divisionId = 'unassigned') => {
+  const handleOpenAddModal = (divisionId = 'unassigned', sectionId = '') => {
     setEditingStaff(null);
     setDefaultModalDivisionId(divisionId);
+    setDefaultModalSectionId(divisionId === 'unassigned' ? '' : sectionId);
     setIsStaffModalOpen(true);
   };
 
   const handleOpenEditModal = (staff: StaffMember) => {
     setEditingStaff(staff);
     setDefaultModalDivisionId(staff.divisionId);
+    setDefaultModalSectionId(staff.sectionId || '');
     setIsStaffModalOpen(true);
   };
 
@@ -606,6 +512,7 @@ export default function App() {
       role: string;
       staffType: string;
       divisionId: string;
+      sectionId: string;
       leadershipRole: LeadershipRole;
       workLocation: string;
     },
@@ -613,25 +520,24 @@ export default function App() {
   ) => {
     const cleanPayload = {
       ...payload,
+      sectionId: payload.divisionId === 'unassigned' ? '' : payload.sectionId || '',
       leadershipRole: (payload.divisionId === 'unassigned'
         ? ''
         : payload.leadershipRole) as LeadershipRole,
       workLocation: payload.divisionId === 'unassigned' ? '' : payload.workLocation.trim(),
     };
     if (editId) {
-      const snap = recordChange(`แก้ไขข้อมูล "${payload.name}"`, 'edit');
       setStaffList((prev) =>
         prev.map((item) => (item.id === editId ? { ...item, ...cleanPayload } : item))
       );
-      pushToast(`บันทึกข้อมูล "${payload.name}" เรียบร้อยแล้ว`, 'success', makeUndoAction(snap));
+      pushToast(`บันทึกข้อมูล "${payload.name}" เรียบร้อยแล้ว`, 'success');
     } else {
-      const snap = recordChange(`เพิ่มรายชื่อ "${payload.name}"`, 'add');
       const newMember: StaffMember = {
         id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         ...cleanPayload,
       };
       setStaffList((prev) => [...prev, newMember]);
-      pushToast(`เพิ่มรายชื่อ "${payload.name}" เรียบร้อยแล้ว`, 'success', makeUndoAction(snap));
+      pushToast(`เพิ่มรายชื่อ "${payload.name}" เรียบร้อยแล้ว`, 'success');
     }
     markUserEdited();
     setIsStaffModalOpen(false);
@@ -649,25 +555,43 @@ export default function App() {
     setIsDivisionModalOpen(true);
   };
 
-  const handleSaveDivision = (name: string, editId?: string) => {
+  const handleSaveDivision = (name: string, sections: SubSection[], editId?: string) => {
+    const cleanSections = sections
+      .map((s) => ({ id: s.id, name: s.name.trim() }))
+      .filter((s) => s.name.length > 0);
     if (editId) {
-      const snap = recordChange(`แก้ไขชื่อกลุ่มงานเป็น "${name}"`, 'division');
+      const validSecIds = new Set(cleanSections.map((s) => s.id));
       setDivisionsList((prev) =>
-        prev.map((div) => (div.id === editId ? { ...div, name } : div))
+        prev.map((div) =>
+          div.id === editId
+            ? {
+                ...div,
+                name,
+                sections: cleanSections.length > 0 ? cleanSections : undefined,
+              }
+            : div
+        )
       );
-      pushToast(`แก้ไขชื่อเป็น "${name}" เรียบร้อยแล้ว`, 'success', makeUndoAction(snap));
+      setStaffList((prev) =>
+        prev.map((s) =>
+          s.divisionId === editId && s.sectionId && !validSecIds.has(s.sectionId)
+            ? { ...s, sectionId: '' }
+            : s
+        )
+      );
+      pushToast(`บันทึกกลุ่มงาน "${name}" เรียบร้อยแล้ว`, 'success');
     } else {
-      const snap = recordChange(`เพิ่มกลุ่มงาน "${name}"`, 'division');
       setDivisionsList((prev) => {
         const regularCount = prev.filter((d) => !d.isPool).length;
         const newDiv: Division = {
           id: `div_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
           num: String(regularCount + 1),
           name,
+          ...(cleanSections.length > 0 ? { sections: cleanSections } : {}),
         };
         return [...prev, newDiv];
       });
-      pushToast(`เพิ่มกลุ่มงาน "${name}" เรียบร้อยแล้ว`, 'success', makeUndoAction(snap));
+      pushToast(`เพิ่มกลุ่มงาน "${name}" เรียบร้อยแล้ว`, 'success');
     }
     markUserEdited();
     setIsDivisionModalOpen(false);
@@ -678,7 +602,6 @@ export default function App() {
     const targetDiv = divisionsList.find((d) => d.id === divisionId);
     if (!targetDiv || targetDiv.isPool) return;
 
-    const snap = recordChange(`ลบกลุ่มงาน "${targetDiv.name}"`, 'division');
     setDivisionsList((prev) => {
       const pool = prev.find((d) => d.isPool) || DIVISIONS[0];
       const remainingRegular = prev
@@ -690,7 +613,7 @@ export default function App() {
     setStaffList((prev) =>
       prev.map((s) =>
         s.divisionId === divisionId
-          ? { ...s, divisionId: 'unassigned', leadershipRole: '', workLocation: '' }
+          ? { ...s, divisionId: 'unassigned', sectionId: '', leadershipRole: '', workLocation: '' }
           : s
       )
     );
@@ -702,7 +625,7 @@ export default function App() {
     markUserEdited();
     setIsDivisionModalOpen(false);
     setEditingDivision(null);
-    pushToast(`ลบกลุ่มงาน "${targetDiv.name}" แล้ว`, 'danger', makeUndoAction(snap));
+    pushToast(`ลบกลุ่มงาน "${targetDiv.name}" แล้ว`, 'danger');
   };
 
   const handleBulkImport = (
@@ -710,39 +633,39 @@ export default function App() {
     divisionId: string
   ) => {
     const timestamp = Date.now();
-    const snap = recordChange(`นำเข้า ${entries.length} รายชื่อ`, 'import');
     const added: StaffMember[] = entries.map((entry, idx) => ({
       id: `st_${timestamp}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
       name: entry.name,
       role: entry.role,
       staffType: entry.staffType,
       divisionId,
+      sectionId: '',
       leadershipRole: '',
       workLocation: '',
     }));
     setStaffList((prev) => [...prev, ...added]);
     markUserEdited();
     setIsBulkModalOpen(false);
-    pushToast(`นำเข้าสำเร็จ ${added.length} รายชื่อ`, 'success', makeUndoAction(snap));
+    pushToast(`นำเข้าสำเร็จ ${added.length} รายชื่อ`, 'success');
   };
 
-  const handleMoveStaff = (staffId: string, targetDivisionId: string) => {
+  const handleMoveStaff = (staffId: string, targetDivisionId: string, targetSectionId = '') => {
     const person = staffList.find((s) => s.id === staffId);
-    if (!person || person.divisionId === targetDivisionId) return;
+    const cleanSectionId = targetDivisionId === 'unassigned' ? '' : targetSectionId || '';
+    if (
+      !person ||
+      (person.divisionId === targetDivisionId && (person.sectionId || '') === cleanSectionId)
+    ) {
+      return;
+    }
 
-    const targetForLog = divisionsList.find((d) => d.id === targetDivisionId);
-    const snap = recordChange(
-      `ย้าย "${person.name}" ไป${
-        targetForLog?.isPool ? 'รายการรอจัดสรร' : `กลุ่มงานที่ ${targetForLog?.num ?? ''}`
-      }`,
-      'move'
-    );
     setStaffList((prev) =>
       prev.map((s) =>
         s.id === staffId
           ? {
               ...s,
               divisionId: targetDivisionId,
+              sectionId: cleanSectionId,
               leadershipRole: targetDivisionId === 'unassigned' ? '' : s.leadershipRole || '',
               workLocation: targetDivisionId === 'unassigned' ? '' : s.workLocation || '',
             }
@@ -753,8 +676,15 @@ export default function App() {
 
     const targetDiv = divisionsList.find((d) => d.id === targetDivisionId);
     if (targetDiv) {
-      const targetLabel = targetDiv.isPool ? 'รายการรอจัดสรร' : `กลุ่มงานที่ ${targetDiv.num}`;
-      pushToast(`ย้าย "${person.name}" ไปยัง ${targetLabel} แล้ว`, 'success', makeUndoAction(snap));
+      const targetSec = cleanSectionId
+        ? targetDiv.sections?.find((sec) => sec.id === cleanSectionId)
+        : undefined;
+      const targetLabel = targetDiv.isPool
+        ? 'รายการรอจัดสรร'
+        : targetSec
+          ? `กลุ่มงานที่ ${targetDiv.num} (${targetSec.name})`
+          : `กลุ่มงานที่ ${targetDiv.num}`;
+      pushToast(`ย้าย "${person.name}" ไปยัง ${targetLabel} แล้ว`, 'success');
     }
   };
 
@@ -762,165 +692,53 @@ export default function App() {
     const person = staffList.find((s) => s.id === staffId);
     if (!person || (person.leadershipRole || '') === leadershipRole) return;
 
-    const snap = recordChange(
-      leadershipRole
-        ? `ระบุให้ "${person.name}" เป็น${leadershipRole}`
-        : `ปรับบทบาทของ "${person.name}" เป็นเจ้าหน้าที่ทั่วไป`,
-      'role'
-    );
     setStaffList((prev) =>
       prev.map((s) => (s.id === staffId ? { ...s, leadershipRole } : s))
     );
     markUserEdited();
 
     if (leadershipRole) {
-      pushToast(`ระบุให้ "${person.name}" เป็น${leadershipRole}แล้ว`, 'success', makeUndoAction(snap));
+      pushToast(`ระบุให้ "${person.name}" เป็น${leadershipRole}แล้ว`, 'success');
     } else {
-      pushToast(`ปรับบทบาทของ "${person.name}" เป็นเจ้าหน้าที่ทั่วไปแล้ว`, 'info', makeUndoAction(snap));
+      pushToast(`ปรับบทบาทของ "${person.name}" เป็นเจ้าหน้าที่ทั่วไปแล้ว`, 'info');
     }
   };
 
   const handleSaveWorkLocation = (staffId: string, workLocation: string) => {
     const person = staffList.find((s) => s.id === staffId);
     const cleaned = workLocation.trim();
-    const snap = person
-      ? recordChange(
-          cleaned
-            ? `บันทึกสถานที่ปฏิบัติงานจริงของ "${person.name}"`
-            : `ปรับ "${person.name}" เป็นปฏิบัติงานตามสังกัด`,
-          'place'
-        )
-      : null;
     setStaffList((prev) =>
       prev.map((s) => (s.id === staffId ? { ...s, workLocation: cleaned } : s))
     );
     markUserEdited();
     setWorkLocationStaff(null);
-    if (person && snap) {
+    if (person) {
       if (cleaned) {
-        pushToast(`บันทึกสถานที่ปฏิบัติงานจริงของ "${person.name}" แล้ว`, 'success', makeUndoAction(snap));
+        pushToast(`บันทึกสถานที่ปฏิบัติงานจริงของ "${person.name}" แล้ว`, 'success');
       } else {
-        pushToast(`ปรับสถานะ "${person.name}" เป็นปฏิบัติงานตามสังกัดแล้ว`, 'info', makeUndoAction(snap));
+        pushToast(`ปรับสถานะ "${person.name}" เป็นปฏิบัติงานตามสังกัดแล้ว`, 'info');
       }
     }
   };
 
   const handleConfirmDelete = (staffId: string) => {
     const target = staffList.find((s) => s.id === staffId);
-    const snap = target ? recordChange(`ลบรายชื่อ "${target.name}"`, 'delete') : null;
     setStaffList((prev) => prev.filter((s) => s.id !== staffId));
     markUserEdited();
     setStaffToDelete(null);
-    if (target && snap) {
-      pushToast(`ลบรายชื่อ "${target.name}" ออกจากระบบแล้ว`, 'danger', makeUndoAction(snap));
+    if (target) {
+      pushToast(`ลบรายชื่อ "${target.name}" ออกจากระบบแล้ว`, 'danger');
     }
   };
 
   const handleConfirmClearAll = () => {
-    const snap = recordChange(`ล้างรายชื่อทั้งหมด (${staffList.length} คน)`, 'delete');
     setStaffList([]);
     markUserEdited();
     setIsClearAllModalOpen(false);
-    pushToast('ล้างรายชื่อทั้งหมดเรียบร้อยแล้ว', 'danger', makeUndoAction(snap));
+    pushToast('ล้างรายชื่อทั้งหมดเรียบร้อยแล้ว', 'danger');
   };
 
-  const applySnapshot = (snap: { divisions: Division[]; staff: StaffMember[] }) => {
-    setDivisionsList(snap.divisions);
-    setStaffList(snap.staff);
-    latestDataRef.current = { divisions: snap.divisions, staff: snap.staff };
-    markUserEdited();
-    if (!snap.divisions.some((d) => d.id === filterDivision)) setFilterDivision('ALL');
-  };
-
-  const handleUndo = () => {
-    const snap = pastRef.current[pastRef.current.length - 1];
-    if (!snap) return;
-    const current = latestDataRef.current;
-    pastRef.current = pastRef.current.slice(0, -1);
-    futureRef.current = [
-      ...futureRef.current,
-      { divisions: current.divisions, staff: current.staff, label: snap.label },
-    ];
-    applySnapshot(snap);
-    syncHistoryCounts();
-    setActivity((prev) =>
-      [
-        { id: `act_${Date.now()}_u`, ts: Date.now(), kind: 'edit' as ActivityKind, text: `ย้อนกลับ: ${snap.label}` },
-        ...prev,
-      ].slice(0, ACTIVITY_LIMIT)
-    );
-    pushToast(`ย้อนกลับ: ${snap.label}`, 'info', {
-      label: 'ทำซ้ำ',
-      onClick: () => redoRef.current(),
-    });
-  };
-
-  const handleRedo = () => {
-    const snap = futureRef.current[futureRef.current.length - 1];
-    if (!snap) return;
-    const current = latestDataRef.current;
-    futureRef.current = futureRef.current.slice(0, -1);
-    pastRef.current = [
-      ...pastRef.current,
-      { divisions: current.divisions, staff: current.staff, label: snap.label },
-    ];
-    applySnapshot(snap);
-    syncHistoryCounts();
-    setActivity((prev) =>
-      [
-        { id: `act_${Date.now()}_r`, ts: Date.now(), kind: 'edit' as ActivityKind, text: `ทำซ้ำ: ${snap.label}` },
-        ...prev,
-      ].slice(0, ACTIVITY_LIMIT)
-    );
-    pushToast(`ทำซ้ำ: ${snap.label}`, 'info', {
-      label: 'ย้อนกลับ',
-      onClick: () => undoRef.current(),
-    });
-  };
-
-  undoRef.current = handleUndo;
-  redoRef.current = handleRedo;
-
-  const anyModalOpen =
-    isStaffModalOpen ||
-    isBulkModalOpen ||
-    isSheetModalOpen ||
-    isClearAllModalOpen ||
-    isDivisionModalOpen ||
-    Boolean(staffToDelete) ||
-    Boolean(workLocationStaff);
-
-  // คีย์ลัด: Ctrl/⌘+Z ย้อนกลับ · Ctrl/⌘+Shift+Z หรือ Ctrl+Y ทำซ้ำ
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || anyModalOpen) return;
-      const el = e.target as HTMLElement | null;
-      const tag = el?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if (key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undoRef.current();
-      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
-        e.preventDefault();
-        redoRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anyModalOpen]);
-
-  // ถ้ากลุ่มงานที่กรองอยู่หายไป (เช่น หลัง Undo) ให้กลับไปแสดงทั้งหมด
-  useEffect(() => {
-    if (filterDivision !== 'ALL' && !divisionsList.some((d) => d.id === filterDivision)) {
-      setFilterDivision('ALL');
-    }
-  }, [divisionsList, filterDivision]);
-
-  const handleExportCSV = (subset?: StaffMember[], suffix = '') => {
-    const source = Array.isArray(subset) ? subset : staffList;
+  const handleExportCSV = () => {
     const headers = [
       'ลำดับ',
       'ชื่อ-สกุล',
@@ -929,10 +747,15 @@ export default function App() {
       'บทบาทในกลุ่มงาน',
       'รหัสกลุ่มงาน',
       'ชื่อกลุ่มงาน',
+      'ฝ่ายย่อย',
       'สถานที่ปฏิบัติงานจริง',
     ];
-    const rows = source.map((s, i) => {
+    const rows = staffList.map((s, i) => {
       const div = divisionsList.find((d) => d.id === s.divisionId) || divisionsList[0];
+      const secName =
+        s.divisionId !== 'unassigned' && s.sectionId
+          ? div.sections?.find((sec) => sec.id === s.sectionId)?.name || ''
+          : '';
       const leaderLabel = s.divisionId === 'unassigned' ? '' : s.leadershipRole || '';
       const workLocLabel =
         s.divisionId === 'unassigned'
@@ -946,6 +769,7 @@ export default function App() {
         `"${leaderLabel.replace(/"/g, '""')}"`,
         div.num,
         `"${div.name.replace(/"/g, '""')}"`,
+        `"${secName.replace(/"/g, '""')}"`,
         `"${workLocLabel.replace(/"/g, '""')}"`,
       ].join(',');
     });
@@ -954,7 +778,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `รายชื่อเจ้าหน้าที่ตามกลุ่มงาน${suffix ? `_${suffix}` : ''}_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `รายชื่อเจ้าหน้าที่ตามกลุ่มงาน_${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -969,13 +793,11 @@ export default function App() {
     setFilterDivision('ALL');
   };
 
-  const showFilters = currentView === ViewMode.BOARD || currentView === ViewMode.TABLE;
-
   return (
-    <div className="min-h-screen flex flex-col bg-app app-glow text-slate-900">
-      {/* Top Bar */}
-      <header className="no-print sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-screen flex flex-col bg-[#f4f6fa] bg-[radial-gradient(ellipse_at_top,_rgba(29,78,216,0.055),_transparent_52%)] text-slate-900">
+      {/* Top Bar (Strict 3-Zone Contract) */}
+      <header className="sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           <a
             href="#top"
             onClick={(e) => {
@@ -983,122 +805,71 @@ export default function App() {
               resetFilters();
               setCurrentView(ViewMode.BOARD);
             }}
-            className="group flex items-center gap-3 min-w-0 shrink"
+            className="font-heading text-base sm:text-[17px] font-bold tracking-tight text-slate-900 hover:text-blue-800 transition-colors whitespace-nowrap shrink-0 truncate"
           >
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-800 text-white flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(29,78,216,0.5)] shrink-0 group-hover:scale-105 transition-transform">
-              <Users className="w-[18px] h-[18px]" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 leading-tight">
-              <span className="block font-heading text-[14px] sm:text-[16px] font-bold tracking-tight text-slate-900 group-hover:text-blue-800 transition-colors truncate">
-                ระบบจัดสรรรายชื่อเจ้าหน้าที่ตามกลุ่มงาน
-              </span>
-              <span className="hidden sm:block text-[11px] text-slate-500 tabular-nums">
-                อัตรากำลัง {staffList.length} คน · {regularDivisionCount} กลุ่มงาน
-              </span>
-            </span>
+            ระบบจัดสรรรายชื่อเจ้าหน้าที่ตามกลุ่มงาน
           </a>
 
           <nav
             aria-label="เมนูหลัก"
-            className="hidden lg:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/80 border border-slate-200/70"
+            className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600 h-full"
           >
-            {VIEW_TABS.map(({ mode, label, icon: Icon }) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setCurrentView(mode)}
-                aria-current={currentView === mode ? 'page' : undefined}
-                className={`inline-flex items-center gap-1.5 font-heading px-3.5 py-1.5 rounded-lg text-[13px] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                  currentView === mode
-                    ? 'bg-white text-blue-700 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.12)]'
-                    : 'text-slate-600 hover:text-slate-900 font-medium'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                {label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={handleUndo}
-              disabled={historyCounts.undo === 0}
-              title="ย้อนกลับ (Ctrl+Z)"
-              aria-label="ย้อนกลับการเปลี่ยนแปลงล่าสุด"
-              className={ICON_BTN}
+              onClick={() => setCurrentView(ViewMode.BOARD)}
+              className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                currentView === ViewMode.BOARD
+                  ? 'border-blue-700 text-blue-700 font-semibold'
+                  : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+              }`}
             >
-              <Undo2 className="w-[18px] h-[18px]" />
+              บอร์ดจัดสรร
             </button>
             <button
               type="button"
-              onClick={handleRedo}
-              disabled={historyCounts.redo === 0}
-              title="ทำซ้ำ (Ctrl+Shift+Z)"
-              aria-label="ทำซ้ำการเปลี่ยนแปลงที่ย้อนกลับ"
-              className={ICON_BTN}
+              onClick={() => setCurrentView(ViewMode.TABLE)}
+              className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                currentView === ViewMode.TABLE
+                  ? 'border-blue-700 text-blue-700 font-semibold'
+                  : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+              }`}
             >
-              <Redo2 className="w-[18px] h-[18px]" />
+              ตารางรวม
             </button>
-
-            <span className="hidden lg:block w-px h-5 bg-slate-200 mx-1" aria-hidden="true" />
-
             <button
               type="button"
               onClick={() => setIsBulkModalOpen(true)}
-              title="นำเข้าหลายรายชื่อ"
-              aria-label="นำเข้าหลายรายชื่อ"
-              className={`${ICON_BTN_BASE} hidden lg:inline-flex`}
+              className="h-full inline-flex items-center border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
             >
-              <Upload className="w-[18px] h-[18px]" />
+              นำเข้าหลายรายชื่อ
             </button>
             <button
               type="button"
-              onClick={() => handleExportCSV()}
-              title="ส่งออก CSV"
-              aria-label="ส่งออก CSV"
-              className={`${ICON_BTN_BASE} hidden lg:inline-flex`}
+              onClick={handleExportCSV}
+              className="h-full inline-flex items-center border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
             >
-              <Download className="w-[18px] h-[18px]" />
+              ส่งออก CSV
             </button>
             <button
               type="button"
               onClick={() => setIsSheetModalOpen(true)}
-              title="เชื่อมต่อ Google Sheet"
-              aria-label="เชื่อมต่อ Google Sheet"
-              className={`${ICON_BTN_BASE} hidden lg:inline-flex relative`}
+              className="h-full inline-flex items-center gap-1.5 border-b-2 border-transparent hover:text-emerald-700 hover:border-emerald-300 transition-colors whitespace-nowrap shrink-0"
             >
-              <FileSpreadsheet className="w-[18px] h-[18px] text-emerald-700" />
-              {sheetConnection && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white ${
-                    syncState === 'error' ? 'bg-red-500' : 'bg-emerald-500'
-                  }`}
-                />
-              )}
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              <span>Google Sheet</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              title={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
-              aria-label={theme === 'dark' ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด'}
-              className={ICON_BTN}
-            >
-              {theme === 'dark' ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-            </button>
+          </nav>
 
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() =>
                 handleOpenAddModal(filterDivision !== 'ALL' ? filterDivision : 'unassigned')
               }
-              className="ml-1 inline-flex items-center gap-1.5 font-heading bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-3 sm:px-4 py-2 rounded-xl shadow-[0_1px_2px_rgba(29,78,216,0.28)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
+              className="inline-flex items-center gap-1.5 font-heading bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-[0_1px_2px_rgba(29,78,216,0.28)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
             >
               <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">เพิ่มเจ้าหน้าที่</span>
-              <span className="sm:hidden">เพิ่ม</span>
+              <span>เพิ่มเจ้าหน้าที่</span>
             </button>
           </div>
         </div>
@@ -1112,7 +883,7 @@ export default function App() {
         {/* Google Sheets Sync Strip (No Gmail Login Required) */}
         <section
           aria-label="การเชื่อมต่อฐานข้อมูล Google Sheets"
-          className={`no-print rounded-2xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
+          className={`rounded-2xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
             sheetConnection
               ? syncState === 'error'
                 ? 'bg-red-50/85 border-red-200/90'
@@ -1233,132 +1004,88 @@ export default function App() {
         </section>
 
         {/* Executive Overview Strip */}
-        {showFilters && (
         <section
           aria-label="ภาพรวมการจัดสรรอัตรากำลัง"
-          className="no-print animate-rise-in bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-12px_rgba(15,23,42,0.07)] overflow-hidden"
+          className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-12px_rgba(15,23,42,0.07)] overflow-hidden"
         >
           <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/75">
-            <div className="px-5 py-3.5 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-heading font-medium text-slate-500">
-                  อัตรากำลังทั้งหมด
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                  <span className="font-heading text-2xl font-bold tracking-tight text-slate-900">
-                    {staffList.length}
-                  </span>
-                  <span className="text-xs text-slate-500">คน</span>
-                </div>
-                <div className="mt-0.5 text-xs text-slate-400 tabular-nums">
-                  รองรับ {regularDivisionCount} กลุ่มงานในสังกัด
-                </div>
+            <div className="px-5 py-3.5">
+              <div className="text-xs font-heading font-medium text-slate-500">
+                อัตรากำลังทั้งหมด
               </div>
-              <span className="hidden sm:flex w-9 h-9 rounded-xl bg-slate-100 text-slate-600 items-center justify-center shrink-0">
-                <Users className="w-[18px] h-[18px]" aria-hidden="true" />
-              </span>
+              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                <span className="font-heading text-2xl font-bold tracking-tight text-slate-900">
+                  {staffList.length}
+                </span>
+                <span className="text-xs text-slate-500">คน</span>
+              </div>
+              <div className="mt-0.5 text-xs text-slate-400 tabular-nums">
+                รองรับ {regularDivisionCount} กลุ่มงานในสังกัด
+              </div>
             </div>
 
             <div className="px-5 py-3.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-heading font-medium text-slate-500">
-                    จัดสรรเข้ากลุ่มงานแล้ว
-                  </div>
-                  <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                    <span className="font-heading text-2xl font-bold tracking-tight text-blue-700">
-                      {assignedCount}
-                    </span>
-                    <span className="text-xs text-slate-500">คน</span>
-                  </div>
-                </div>
-                <span className="hidden sm:flex w-9 h-9 rounded-xl bg-blue-50 text-blue-700 items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-[18px] h-[18px]" aria-hidden="true" />
-                </span>
+              <div className="text-xs font-heading font-medium text-slate-500">
+                จัดสรรเข้ากลุ่มงานแล้ว
               </div>
-              <div className="mt-1.5 flex items-center gap-2">
-                <div
-                  className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"
-                  role="progressbar"
-                  aria-valuenow={assignmentPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label="ความคืบหน้าการจัดสรร"
+              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                <span className="font-heading text-2xl font-bold tracking-tight text-blue-700">
+                  {assignedCount}
+                </span>
+                <span className="text-xs text-slate-500">คน</span>
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                คิดเป็น {assignmentPercent}% ของทั้งหมด
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5">
+              <div className="text-xs font-heading font-medium text-slate-500">
+                รอจัดสรรกลุ่มงาน
+              </div>
+              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                <span
+                  className={`font-heading text-2xl font-bold tracking-tight ${
+                    unassignedCount > 0 ? 'text-amber-700' : 'text-emerald-700'
+                  }`}
                 >
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-blue-400 to-blue-700 transition-[width] duration-700 ease-out"
-                    style={{ width: `${assignmentPercent}%` }}
-                  />
-                </div>
-                <span className="text-xs text-slate-500 tabular-nums w-9 text-right">
-                  {assignmentPercent}%
+                  {unassignedCount}
                 </span>
+                <span className="text-xs text-slate-500">คน</span>
+              </div>
+              <div className="mt-0.5 text-xs text-slate-400">
+                {unassignedCount > 0
+                  ? 'เลือกหรือลากวางเข้ากลุ่มงานทางขวา'
+                  : 'จัดสรรครบทุกรายชื่อแล้ว'}
               </div>
             </div>
 
-            <div className="px-5 py-3.5 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-heading font-medium text-slate-500">
-                  รอจัดสรรกลุ่มงาน
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                  <span
-                    className={`font-heading text-2xl font-bold tracking-tight ${
-                      unassignedCount > 0 ? 'text-amber-700' : 'text-emerald-700'
-                    }`}
-                  >
-                    {unassignedCount}
-                  </span>
-                  <span className="text-xs text-slate-500">คน</span>
-                </div>
-                <div className="mt-0.5 text-xs text-slate-400">
-                  {unassignedCount > 0
-                    ? 'เลือกหรือลากวางเข้ากลุ่มงานทางขวา'
-                    : 'จัดสรรครบทุกรายชื่อแล้ว'}
-                </div>
+            <div className="px-5 py-3.5">
+              <div className="text-xs font-heading font-medium text-slate-500">
+                ปฏิบัติงานที่อื่น
               </div>
-              <span
-                className={`hidden sm:flex w-9 h-9 rounded-xl items-center justify-center shrink-0 ${
-                  unassignedCount > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'
-                }`}
-              >
-                <AlertCircle className="w-[18px] h-[18px]" aria-hidden="true" />
-              </span>
-            </div>
-
-            <div className="px-5 py-3.5 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-heading font-medium text-slate-500">
-                  ปฏิบัติงานที่อื่น
-                </div>
-                <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                  <span
-                    className={`font-heading text-2xl font-bold tracking-tight ${
-                      offsiteCount > 0 ? 'text-amber-700' : 'text-slate-700'
-                    }`}
-                  >
-                    {offsiteCount}
-                  </span>
-                  <span className="text-xs text-slate-500">คน</span>
-                </div>
-                <div className="mt-0.5 text-xs text-slate-400">
-                  {offsiteCount > 0
-                    ? 'สังกัดกลุ่มแล้วแต่ปฏิบัติงานนอกพื้นที่'
-                    : 'ปฏิบัติงานตามสังกัดครบทุกคน'}
-                </div>
+              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                <span
+                  className={`font-heading text-2xl font-bold tracking-tight ${
+                    offsiteCount > 0 ? 'text-amber-700' : 'text-slate-700'
+                  }`}
+                >
+                  {offsiteCount}
+                </span>
+                <span className="text-xs text-slate-500">คน</span>
               </div>
-              <span className="hidden sm:flex w-9 h-9 rounded-xl bg-amber-50 text-amber-700 items-center justify-center shrink-0">
-                <RotateCcw className="w-[18px] h-[18px] -scale-x-100" aria-hidden="true" />
-              </span>
+              <div className="mt-0.5 text-xs text-slate-400">
+                {offsiteCount > 0
+                  ? 'สังกัดกลุ่มแล้วแต่ปฏิบัติงานนอกพื้นที่'
+                  : 'ปฏิบัติงานตามสังกัดครบทุกคน'}
+              </div>
             </div>
           </div>
         </section>
-        )}
 
         {/* Unified Command & Filter Bar */}
-        <div className={`no-print bg-white border border-slate-200/85 rounded-2xl px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 ${showFilters ? '' : 'lg:hidden'}`}>
+        <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
           {/* Left: Search & Division Filter */}
-          {showFilters ? (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
             <div className="relative w-full sm:w-80">
               <Search
@@ -1413,24 +1140,17 @@ export default function App() {
               </button>
             )}
           </div>
-          ) : (
-            <p className="text-sm text-slate-500 flex-1">
-              {currentView === ViewMode.DASHBOARD
-                ? 'สรุปภาพรวมอัตรากำลังและความครบถ้วนของการจัดสรร จากข้อมูลทั้งหมดในระบบ'
-                : 'จัดทำบัญชีรายชื่อรูปแบบเอกสาร A4 สำหรับพิมพ์หรือบันทึกเป็น PDF'}
-            </p>
-          )}
 
           {/* Right: Secondary Actions & View Toggle */}
           <div className="flex flex-wrap items-center justify-between xl:justify-end gap-2.5">
-            {showFilters && hasActiveFilter && (
+            {hasActiveFilter && (
               <span className="text-xs text-slate-500 tabular-nums mr-1">
                 พบ <strong className="font-semibold text-slate-900">{filteredStaff.length}</strong>{' '}
                 รายการ
               </span>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsBulkModalOpen(true)}
@@ -1441,14 +1161,14 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => handleExportCSV()}
+                onClick={handleExportCSV}
                 className="lg:hidden inline-flex items-center gap-1.5 font-heading bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium px-3 py-2 rounded-xl border border-slate-200/90 transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500" />
                 <span>CSV</span>
               </button>
 
-              {showFilters && staffList.length > 0 && (
+              {staffList.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setIsClearAllModalOpen(true)}
@@ -1463,83 +1183,65 @@ export default function App() {
               <div
                 role="group"
                 aria-label="สลับมุมมองการแสดงผล"
-                className="lg:hidden flex w-full sm:w-auto rounded-xl bg-slate-100 p-1 border border-slate-200/70"
+                className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70 shrink-0"
               >
-                {VIEW_TABS.map(({ mode, short }) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setCurrentView(mode)}
-                    className={`font-heading flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                      currentView === mode
-                        ? 'bg-white text-blue-700 shadow-xs font-semibold'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {short}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setCurrentView(ViewMode.BOARD)}
+                  className={`font-heading px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    currentView === ViewMode.BOARD
+                      ? 'bg-white text-blue-700 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  บอร์ด
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentView(ViewMode.TABLE)}
+                  className={`font-heading px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    currentView === ViewMode.TABLE
+                      ? 'bg-white text-blue-700 shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  ตาราง
+                </button>
               </div>
             </div>
           </div>
         </div>
 
         {/* Active View Content */}
-        <div key={currentView} className="animate-rise-in">
-          {currentView === ViewMode.BOARD ? (
-            <BoardView
-              divisions={visibleDivisions}
-              allDivisions={divisionsList}
-              filteredStaff={filteredStaff}
-              totalStaffCount={staffList.length}
-              onMoveStaff={handleMoveStaff}
-              onUpdateLeadershipRole={handleUpdateLeadershipRole}
-              onEditWorkLocation={(staff) => setWorkLocationStaff(staff)}
-              onEditStaff={handleOpenEditModal}
-              onDeleteStaff={(staff) => setStaffToDelete(staff)}
-              onAddInDivision={(divId) => handleOpenAddModal(divId)}
-              onAddDivision={handleOpenAddDivision}
-              onEditDivision={handleOpenEditDivision}
-            />
-          ) : currentView === ViewMode.TABLE ? (
-            <TableView
-              divisions={divisionsList}
-              filteredStaff={filteredStaff}
-              hasActiveFilter={hasActiveFilter}
-              onMoveStaff={handleMoveStaff}
-              onUpdateLeadershipRole={handleUpdateLeadershipRole}
-              onEditWorkLocation={(staff) => setWorkLocationStaff(staff)}
-              onEditStaff={handleOpenEditModal}
-              onDeleteStaff={(staff) => setStaffToDelete(staff)}
-              onResetFilters={resetFilters}
-              onAddStaff={() => handleOpenAddModal('unassigned')}
-            />
-          ) : currentView === ViewMode.DASHBOARD ? (
-            <DashboardView
-              divisions={divisionsList}
-              staff={staffList}
-              activity={activity}
-              onOpenDivision={(divId) => {
-                setSearchQuery('');
-                setFilterDivision(divId);
-                setCurrentView(ViewMode.BOARD);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onOpenPending={() => {
-                resetFilters();
-                setCurrentView(ViewMode.BOARD);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onOpenReport={() => setCurrentView(ViewMode.REPORT)}
-            />
-          ) : (
-            <ReportView
-              divisions={divisionsList}
-              staff={staffList}
-              onExportCsv={(subset, suffix) => handleExportCSV(subset, suffix)}
-            />
-          )}
-        </div>
+        {currentView === ViewMode.BOARD ? (
+          <BoardView
+            divisions={visibleDivisions}
+            allDivisions={divisionsList}
+            filteredStaff={filteredStaff}
+            totalStaffCount={staffList.length}
+            onMoveStaff={handleMoveStaff}
+            onUpdateLeadershipRole={handleUpdateLeadershipRole}
+            onEditWorkLocation={(staff) => setWorkLocationStaff(staff)}
+            onEditStaff={handleOpenEditModal}
+            onDeleteStaff={(staff) => setStaffToDelete(staff)}
+            onAddInDivision={(divId, secId) => handleOpenAddModal(divId, secId)}
+            onAddDivision={handleOpenAddDivision}
+            onEditDivision={handleOpenEditDivision}
+          />
+        ) : (
+          <TableView
+            divisions={divisionsList}
+            filteredStaff={filteredStaff}
+            hasActiveFilter={hasActiveFilter}
+            onMoveStaff={handleMoveStaff}
+            onUpdateLeadershipRole={handleUpdateLeadershipRole}
+            onEditWorkLocation={(staff) => setWorkLocationStaff(staff)}
+            onEditStaff={handleOpenEditModal}
+            onDeleteStaff={(staff) => setStaffToDelete(staff)}
+            onResetFilters={resetFilters}
+            onAddStaff={() => handleOpenAddModal('unassigned')}
+          />
+        )}
       </main>
 
       {/* Modals & Toasts */}
@@ -1559,6 +1261,7 @@ export default function App() {
         recentLocations={recentWorkLocations}
         editingStaff={editingStaff}
         defaultDivisionId={defaultModalDivisionId}
+        defaultSectionId={defaultModalSectionId}
         onClose={() => {
           setIsStaffModalOpen(false);
           setEditingStaff(null);
@@ -1579,6 +1282,7 @@ export default function App() {
         editingDivision={editingDivision}
         nextDivisionNum={nextDivisionNum}
         assignedStaffCount={editingDivision ? divisionCounts[editingDivision.id] || 0 : 0}
+        sectionStaffCounts={editingDivisionSectionCounts}
         onClose={() => {
           setIsDivisionModalOpen(false);
           setEditingDivision(null);

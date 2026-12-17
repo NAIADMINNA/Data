@@ -86,6 +86,22 @@ function parseLeadershipRole(val: unknown, divisionId: string): LeadershipRole {
   return '';
 }
 
+function normalizeSections(rawSections: unknown): Array<{ id: string; name: string }> {
+  if (!Array.isArray(rawSections)) return [];
+  const seen = new Set<string>();
+  const result: Array<{ id: string; name: string }> = [];
+  for (const item of rawSections) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    result.push({ id, name });
+  }
+  return result;
+}
+
 function normalizeDivisions(rawDivisions: unknown): Division[] {
   const pool = DIVISIONS[0];
   if (!Array.isArray(rawDivisions) || rawDivisions.length === 0) {
@@ -102,10 +118,12 @@ function normalizeDivisions(rawDivisions: unknown): Division[] {
     const name = typeof obj.name === 'string' ? obj.name.trim() : '';
     if (!id || !name || id === 'unassigned' || seen.has(id)) continue;
     seen.add(id);
+    const sections = normalizeSections(obj.sections);
     regular.push({
       id,
       num: String(regular.length + 1),
       name,
+      ...(sections.length > 0 ? { sections } : {}),
     });
   }
 
@@ -114,7 +132,7 @@ function normalizeDivisions(rawDivisions: unknown): Division[] {
 
 function normalizeStaff(rawStaff: unknown, divisions: Division[]): StaffMember[] {
   if (!Array.isArray(rawStaff)) return [];
-  const validDivIds = new Set(divisions.map((d) => d.id));
+  const divMap = new Map(divisions.map((d) => [d.id, d]));
   const usedIds = new Set<string>();
   const result: StaffMember[] = [];
 
@@ -125,7 +143,15 @@ function normalizeStaff(rawStaff: unknown, divisions: Division[]): StaffMember[]
     if (!name) return;
 
     const rawDivId = typeof obj.divisionId === 'string' ? obj.divisionId.trim() : 'unassigned';
-    const divisionId = validDivIds.has(rawDivId) ? rawDivId : 'unassigned';
+    const targetDiv = divMap.get(rawDivId);
+    const divisionId = targetDiv ? targetDiv.id : 'unassigned';
+    const rawSectionId = typeof obj.sectionId === 'string' ? obj.sectionId.trim() : '';
+    const validSection =
+      divisionId !== 'unassigned' &&
+      rawSectionId &&
+      Boolean(targetDiv?.sections?.some((sec) => sec.id === rawSectionId));
+    const sectionId = validSection ? rawSectionId : '';
+
     const rawWorkLoc = typeof obj.workLocation === 'string' ? obj.workLocation.trim() : '';
     const workLocation =
       divisionId === 'unassigned' || rawWorkLoc === 'ปฏิบัติงานตามสังกัด' ? '' : rawWorkLoc;
@@ -142,6 +168,7 @@ function normalizeStaff(rawStaff: unknown, divisions: Division[]): StaffMember[]
       role: typeof obj.role === 'string' ? obj.role.trim() : '',
       staffType: typeof obj.staffType === 'string' ? obj.staffType.trim() : '',
       divisionId,
+      sectionId,
       leadershipRole: parseLeadershipRole(obj.leadershipRole, divisionId),
       workLocation,
     });
@@ -274,9 +301,11 @@ const STAFF_HEADERS = [
   'รหัสกลุ่มงาน',
   'ชื่อกลุ่มงาน',
   'สถานที่ปฏิบัติงานจริง',
+  'รหัสฝ่าย',
+  'ชื่อฝ่าย',
 ];
 
-const DIVISIONS_HEADERS = ['รหัสกลุ่มงาน', 'ลำดับ', 'ชื่อกลุ่มงาน'];
+const DIVISIONS_HEADERS = ['รหัสกลุ่มงาน', 'ลำดับ', 'ชื่อกลุ่มงาน', 'ฝ่ายย่อย (JSON)'];
 
 function jsonResponse(payload) {
   return ContentService
@@ -316,24 +345,34 @@ function doGet() {
 
     const divisions = [];
     if (divSheet && divSheet.getLastRow() > 1) {
-      const divRows = divSheet.getRange(2, 1, divSheet.getLastRow() - 1, 3).getDisplayValues();
+      const divCols = Math.min(Math.max(divSheet.getLastColumn(), 3), 4);
+      const divRows = divSheet.getRange(2, 1, divSheet.getLastRow() - 1, divCols).getDisplayValues();
       divRows.forEach(function (row, idx) {
         const id = String(row[0] || '').trim();
         const name = String(row[2] || '').trim();
         if (id && name && id !== 'unassigned') {
-          divisions.push({ id: id, num: String(idx + 1), name: name });
+          let sections = [];
+          if (row[3]) {
+            try {
+              const parsed = JSON.parse(String(row[3]));
+              if (Array.isArray(parsed)) sections = parsed;
+            } catch (_) {}
+          }
+          divisions.push({ id: id, num: String(idx + 1), name: name, sections: sections });
         }
       });
     }
 
     const staff = [];
     if (staffSheet && staffSheet.getLastRow() > 1) {
-      const staffRows = staffSheet.getRange(2, 1, staffSheet.getLastRow() - 1, 8).getDisplayValues();
+      const staffCols = Math.min(Math.max(staffSheet.getLastColumn(), 8), 10);
+      const staffRows = staffSheet.getRange(2, 1, staffSheet.getLastRow() - 1, staffCols).getDisplayValues();
       staffRows.forEach(function (row, idx) {
         const name = String(row[1] || '').trim();
         if (!name) return;
         const divisionId = String(row[5] || '').trim() || 'unassigned';
         const rawWorkLoc = String(row[7] || '').trim();
+        const sectionId = divisionId === 'unassigned' ? '' : String(row[8] || '').trim();
         staff.push({
           id: String(row[0] || '').trim() || ('gs_' + (idx + 1)),
           name: name,
@@ -341,6 +380,7 @@ function doGet() {
           staffType: String(row[3] || '').trim(),
           leadershipRole: divisionId === 'unassigned' ? '' : String(row[4] || '').trim(),
           divisionId: divisionId,
+          sectionId: sectionId,
           workLocation:
             divisionId === 'unassigned' || rawWorkLoc === 'ปฏิบัติงานตามสังกัด' ? '' : rawWorkLoc,
         });
@@ -372,11 +412,23 @@ function doPost(e) {
     const staff = Array.isArray(body.staff) ? body.staff : [];
 
     const divMap = {};
+    const sectionMap = {};
     const divRows = [DIVISIONS_HEADERS];
     divisions.forEach(function (d, idx) {
       if (!d || !d.id || !d.name || d.id === 'unassigned') return;
       divMap[d.id] = d.name;
-      divRows.push([String(d.id), String(idx + 1), String(d.name)]);
+      const secs = Array.isArray(d.sections) ? d.sections : [];
+      secs.forEach(function (sec) {
+        if (sec && sec.id && sec.name) {
+          sectionMap[d.id + '::' + sec.id] = sec.name;
+        }
+      });
+      divRows.push([
+        String(d.id),
+        String(idx + 1),
+        String(d.name),
+        secs.length > 0 ? JSON.stringify(secs) : '',
+      ]);
     });
 
     const staffRows = [STAFF_HEADERS];
@@ -390,6 +442,8 @@ function doPost(e) {
       const workLoc = isAssigned
         ? (String(s.workLocation || '').trim() || 'ปฏิบัติงานตามสังกัด')
         : '';
+      const secId = isAssigned ? String(s.sectionId || '').trim() : '';
+      const secName = secId ? (sectionMap[divId + '::' + secId] || '') : '';
       staffRows.push([
         String(s.id || ('gs_' + (idx + 1))),
         String(s.name || ''),
@@ -399,6 +453,8 @@ function doPost(e) {
         String(divId),
         String(divName),
         String(workLoc),
+        String(secId),
+        String(secName),
       ]);
     });
 

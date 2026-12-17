@@ -1,12 +1,18 @@
+import React from 'react';
 import { ChevronDown, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
-import { formatDivisionOptionLabel, getThaiInitial } from '../constants/divisions';
+import {
+  decodeAssignmentTarget,
+  encodeAssignmentTarget,
+  formatDivisionOptionLabel,
+  getThaiInitial,
+} from '../constants/divisions';
 import { Division, LeadershipRole, StaffMember } from '../types';
 
 interface TableViewProps {
   divisions: Division[];
   filteredStaff: StaffMember[];
   hasActiveFilter: boolean;
-  onMoveStaff: (staffId: string, targetDivisionId: string) => void;
+  onMoveStaff: (staffId: string, targetDivisionId: string, targetSectionId?: string) => void;
   onUpdateLeadershipRole: (staffId: string, leadershipRole: LeadershipRole) => void;
   onEditWorkLocation: (staff: StaffMember) => void;
   onEditStaff: (staff: StaffMember) => void;
@@ -49,7 +55,7 @@ export function TableView({
                 บทบาทในกลุ่มงาน
               </th>
               <th scope="col" className="px-4 py-3 w-80 min-w-[240px] whitespace-nowrap">
-                สังกัดกลุ่มงาน
+                สังกัดกลุ่มงาน / ฝ่าย
               </th>
               <th scope="col" className="px-4 py-3 w-28 text-center whitespace-nowrap">
                 จัดการ
@@ -92,6 +98,10 @@ export function TableView({
                 const isAssigned = person.divisionId !== 'unassigned';
                 const currentLeadership = person.leadershipRole || '';
                 const offsiteLocation = isAssigned ? (person.workLocation || '').trim() : '';
+                const currentAssignmentValue = encodeAssignmentTarget(
+                  person.divisionId,
+                  person.sectionId || ''
+                );
                 return (
                   <tr
                     key={person.id}
@@ -190,15 +200,31 @@ export function TableView({
                     <td className="px-4 py-2.5">
                       <div className="relative flex items-center">
                         <select
-                          aria-label={`เลือกกลุ่มงานของ ${person.name}`}
-                          value={person.divisionId}
-                          onChange={(e) => onMoveStaff(person.id, e.target.value)}
+                          aria-label={`เลือกกลุ่มงานหรือฝ่ายของ ${person.name}`}
+                          value={currentAssignmentValue}
+                          onChange={(e) => {
+                            const { divisionId, sectionId } = decodeAssignmentTarget(
+                              e.target.value
+                            );
+                            onMoveStaff(person.id, divisionId, sectionId);
+                          }}
                           className="w-full appearance-none pl-3 pr-7 py-1.5 rounded-lg text-xs sm:text-sm text-slate-700 bg-slate-50/90 hover:bg-slate-100 border border-slate-200/80 hover:border-slate-300 transition-colors cursor-pointer truncate focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
                           {divisions.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {formatDivisionOptionLabel(d, true)}
-                            </option>
+                            <React.Fragment key={d.id}>
+                              <option value={d.id}>
+                                {formatDivisionOptionLabel(d, true)}
+                              </option>
+                              {!d.isPool &&
+                                (d.sections || []).map((sec) => (
+                                  <option
+                                    key={sec.id}
+                                    value={encodeAssignmentTarget(d.id, sec.id)}
+                                  >
+                                    {`\u00A0\u00A0↳ ${d.num}) ${sec.name}`}
+                                  </option>
+                                ))}
+                            </React.Fragment>
                           ))}
                         </select>
                         <ChevronDown

@@ -14,6 +14,7 @@ interface StaffModalProps {
   recentLocations: string[];
   editingStaff: StaffMember | null;
   defaultDivisionId?: string;
+  defaultSectionId?: string;
   onClose: () => void;
   onSave: (
     payload: {
@@ -21,6 +22,7 @@ interface StaffModalProps {
       role: string;
       staffType: string;
       divisionId: string;
+      sectionId: string;
       leadershipRole: LeadershipRole;
       workLocation: string;
     },
@@ -34,6 +36,7 @@ export function StaffModal({
   recentLocations,
   editingStaff,
   defaultDivisionId = 'unassigned',
+  defaultSectionId = '',
   onClose,
   onSave,
 }: StaffModalProps) {
@@ -41,6 +44,7 @@ export function StaffModal({
   const [role, setRole] = useState('');
   const [staffType, setStaffType] = useState('');
   const [divisionId, setDivisionId] = useState(defaultDivisionId);
+  const [sectionId, setSectionId] = useState(defaultSectionId);
   const [leadershipRole, setLeadershipRole] = useState<LeadershipRole>('');
   const [isOffsite, setIsOffsite] = useState(false);
   const [workLocation, setWorkLocation] = useState('');
@@ -48,6 +52,12 @@ export function StaffModal({
   const [locationError, setLocationError] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
   const locationInputRef = useRef<HTMLInputElement>(null);
+
+  const selectedDivision = useMemo(
+    () => divisions.find((d) => d.id === divisionId),
+    [divisions, divisionId]
+  );
+  const availableSections = selectedDivision?.sections || [];
 
   const locationSuggestions = useMemo(() => {
     const merged = new Set<string>([...recentLocations, ...WORK_LOCATION_SUGGESTIONS]);
@@ -61,6 +71,7 @@ export function StaffModal({
         setRole(editingStaff.role);
         setStaffType(editingStaff.staffType || '');
         setDivisionId(editingStaff.divisionId);
+        setSectionId(editingStaff.divisionId === 'unassigned' ? '' : editingStaff.sectionId || '');
         setLeadershipRole(
           editingStaff.divisionId === 'unassigned' ? '' : editingStaff.leadershipRole || ''
         );
@@ -73,6 +84,7 @@ export function StaffModal({
         setRole('');
         setStaffType('');
         setDivisionId(defaultDivisionId);
+        setSectionId(defaultDivisionId === 'unassigned' ? '' : defaultSectionId);
         setLeadershipRole('');
         setIsOffsite(false);
         setWorkLocation('');
@@ -84,7 +96,7 @@ export function StaffModal({
       }, 40);
       return () => window.clearTimeout(timer);
     }
-  }, [isOpen, editingStaff, defaultDivisionId]);
+  }, [isOpen, editingStaff, defaultDivisionId, defaultSectionId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,12 +125,17 @@ export function StaffModal({
       locationInputRef.current?.focus();
       return;
     }
+    const validSectionId =
+      divisionId !== 'unassigned' && availableSections.some((s) => s.id === sectionId)
+        ? sectionId
+        : '';
     onSave(
       {
         name: trimmedName,
         role: trimmedRole,
         staffType: trimmedStaffType,
         divisionId,
+        sectionId: validSectionId,
         leadershipRole: divisionId === 'unassigned' ? '' : leadershipRole,
         workLocation: divisionId !== 'unassigned' && isOffsite ? trimmedWorkLocation : '',
       },
@@ -236,6 +253,7 @@ export function StaffModal({
               onChange={(e) => {
                 const nextDiv = e.target.value;
                 setDivisionId(nextDiv);
+                setSectionId('');
                 if (nextDiv === 'unassigned') {
                   setLeadershipRole('');
                   setIsOffsite(false);
@@ -252,6 +270,30 @@ export function StaffModal({
               ))}
             </select>
           </div>
+
+          {divisionId !== 'unassigned' && availableSections.length > 0 && (
+            <div>
+              <label
+                htmlFor="staff-section"
+                className="block text-sm font-medium text-slate-700 mb-1.5"
+              >
+                สังกัดฝ่ายย่อย (ภายใต้กลุ่มงานนี้)
+              </label>
+              <select
+                id="staff-section"
+                value={sectionId}
+                onChange={(e) => setSectionId(e.target.value)}
+                className="w-full px-3.5 py-2.5 border border-indigo-200 rounded-xl text-sm text-slate-900 bg-indigo-50/25 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              >
+                <option value="">ไม่ระบุฝ่าย (สังกัดกลุ่มงานโดยตรง)</option>
+                {availableSections.map((sec) => (
+                  <option key={sec.id} value={sec.id}>
+                    {sec.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {divisionId !== 'unassigned' && (
             <>
