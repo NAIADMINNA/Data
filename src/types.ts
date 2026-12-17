@@ -20,10 +20,33 @@ export interface StaffMember {
 export enum ViewMode {
   BOARD = 'board',
   TABLE = 'table',
+  DASHBOARD = 'dashboard',
+  REPORT = 'report',
+}
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
 }
 
 export interface ToastMessage {
   id: string;
   title: string;
   variant: 'success' | 'info' | 'danger';
+  action?: ToastAction;
+}
+
+export type ActivityKind = 'move' | 'add' | 'edit' | 'delete' | 'import' | 'role' | 'place' | 'division';
+
+export interface ActivityEntry {
+  id: string;
+  ts: number;
+  kind: ActivityKind;
+  text: string;
+}
+
+export interface WorkspaceSnapshot {
+  divisions: Division[];
+  staff: StaffMember[];
+  label: string;
 }
