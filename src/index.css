@@ -191,6 +191,20 @@ html.dark ::selection {
   font-weight: 600;
   text-align: left;
 }
+.report-paper th.report-table-title {
+  background: #ffffff;
+  border: none;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 2px 0 6px;
+  font-size: 14px;
+}
+.report-compact th,
+.report-compact td,
+.report-paper .report-compact th,
+.report-paper .report-compact td {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
 .report-paper tr {
   break-inside: avoid;
   page-break-inside: avoid;
@@ -227,6 +241,10 @@ html.dark ::selection {
   }
   .no-print {
     display: none !important;
+  }
+  .bg-app {
+    background: #ffffff !important;
+    min-height: 0 !important;
   }
   .print-reset {
     box-shadow: none !important;

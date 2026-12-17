@@ -6,6 +6,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BarChart3,
+  Kanban,
+  Moon,
+  Sun,
+  Table2,
+  FileText,
   CheckCircle2,
   CloudUpload,
   Download,
@@ -24,7 +30,9 @@ import { AppsScriptModal } from './components/AppsScriptModal';
 import { BoardView } from './components/BoardView';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
+import { DashboardView } from './components/DashboardView';
 import { DivisionModal } from './components/DivisionModal';
+import { ReportView } from './components/ReportView';
 import { StaffModal } from './components/StaffModal';
 import { TableView } from './components/TableView';
 import { ToastContainer } from './components/ToastContainer';
@@ -35,6 +43,7 @@ import {
   formatDivisionOptionLabel,
   INITIAL_STAFF,
   STORAGE_KEY,
+  THEME_STORAGE_KEY,
 } from './constants/divisions';
 import {
   getConfiguredWebAppUrl,
@@ -177,6 +186,23 @@ function loadLocalStaff(divisions: Division[]): StaffMember[] {
   }
 }
 
+const VIEWS = [
+  { mode: ViewMode.DASHBOARD, label: 'ภาพรวม', icon: BarChart3 },
+  { mode: ViewMode.BOARD, label: 'บอร์ดจัดสรร', icon: Kanban },
+  { mode: ViewMode.TABLE, label: 'ตารางรวม', icon: Table2 },
+  { mode: ViewMode.REPORT, label: 'รายงาน', icon: FileText },
+];
+
+function loadDarkMode(): boolean {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved) return saved === 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch {
+    return false;
+  }
+}
+
 type SyncState = 'idle' | 'loading' | 'saving' | 'saved' | 'error';
 
 export default function App() {
@@ -187,6 +213,20 @@ export default function App() {
   });
   const [currentView, setCurrentView] = useState<ViewMode>(ViewMode.BOARD);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isDark, setIsDark] = useState(loadDarkMode);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  const toggleTheme = () => {
+    setIsDark(!isDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'light' : 'dark');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [filterDivision, setFilterDivision] = useState('ALL');
 
   // Google Sheets (Apps Script, no-login) connection state
@@ -738,7 +778,7 @@ export default function App() {
     pushToast('ล้างรายชื่อทั้งหมดเรียบร้อยแล้ว', 'danger');
   };
 
-  const handleExportCSV = () => {
+  const handleExportCSV = (subset: StaffMember[] = staffList, suffix = '') => {
     const headers = [
       'ลำดับ',
       'ชื่อ-สกุล',
@@ -750,7 +790,7 @@ export default function App() {
       'ฝ่ายย่อย',
       'สถานที่ปฏิบัติงานจริง',
     ];
-    const rows = staffList.map((s, i) => {
+    const rows = subset.map((s, i) => {
       const div = divisionsList.find((d) => d.id === s.divisionId) || divisionsList[0];
       const secName =
         s.divisionId !== 'unassigned' && s.sectionId
@@ -778,7 +818,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `รายชื่อเจ้าหน้าที่ตามกลุ่มงาน_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `รายชื่อเจ้าหน้าที่ตามกลุ่มงาน${suffix ? `_${suffix}` : ''}_${new Date().toLocaleDateString('sv-SE')}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -794,96 +834,101 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f4f6fa] bg-[radial-gradient(ellipse_at_top,_rgba(29,78,216,0.055),_transparent_52%)] text-slate-900">
-      {/* Top Bar (Strict 3-Zone Contract) */}
-      <header className="sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+    <div className="min-h-screen flex flex-col bg-app app-glow text-slate-900">
+      {/* Top Bar */}
+      <header className="no-print sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               resetFilters();
-              setCurrentView(ViewMode.BOARD);
+              setCurrentView(ViewMode.DASHBOARD);
             }}
-            className="font-heading text-base sm:text-[17px] font-bold tracking-tight text-slate-900 hover:text-blue-800 transition-colors whitespace-nowrap shrink-0 truncate"
+            className="font-heading text-base font-semibold text-slate-900 hover:text-blue-800 truncate min-w-0"
           >
-            ระบบจัดสรรรายชื่อเจ้าหน้าที่ตามกลุ่มงาน
+            จัดสรรเจ้าหน้าที่<span className="hidden 2xl:inline">ตามกลุ่มงาน</span>
           </a>
 
-          <nav
-            aria-label="เมนูหลัก"
-            className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600 h-full"
-          >
-            <button
-              type="button"
-              onClick={() => setCurrentView(ViewMode.BOARD)}
-              className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                currentView === ViewMode.BOARD
-                  ? 'border-blue-700 text-blue-700 font-semibold'
-                  : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              บอร์ดจัดสรร
-            </button>
-            <button
-              type="button"
-              onClick={() => setCurrentView(ViewMode.TABLE)}
-              className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                currentView === ViewMode.TABLE
-                  ? 'border-blue-700 text-blue-700 font-semibold'
-                  : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-              }`}
-            >
-              ตารางรวม
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsBulkModalOpen(true)}
-              className="h-full inline-flex items-center border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
-            >
-              นำเข้าหลายรายชื่อ
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="h-full inline-flex items-center border-b-2 border-transparent hover:text-slate-900 hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
-            >
-              ส่งออก CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsSheetModalOpen(true)}
-              className="h-full inline-flex items-center gap-1.5 border-b-2 border-transparent hover:text-emerald-700 hover:border-emerald-300 transition-colors whitespace-nowrap shrink-0"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-              <span>Google Sheet</span>
-            </button>
+          <nav aria-label="เมนูหลัก" className="hidden lg:flex items-center gap-1 rounded-xl bg-slate-100 p-1 shrink-0">
+            {VIEWS.map(({ mode, label, icon: Icon }) => (
+              <button
+                key={mode}
+                type="button"
+                aria-current={currentView === mode ? 'page' : undefined}
+                onClick={() => setCurrentView(mode)}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 font-heading text-sm transition-colors whitespace-nowrap ${
+                  currentView === mode
+                    ? 'bg-white text-blue-700 font-semibold shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {label}
+              </button>
+            ))}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            {[
+              { label: 'นำเข้าหลายรายชื่อ', icon: Upload, onClick: () => setIsBulkModalOpen(true) },
+              { label: 'ส่งออก CSV', icon: Download, onClick: () => handleExportCSV() },
+              { label: 'ตั้งค่า Google Sheet', icon: FileSpreadsheet, onClick: () => setIsSheetModalOpen(true) },
+              { label: isDark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด', icon: isDark ? Sun : Moon, onClick: toggleTheme },
+            ].map(({ label, icon: Icon, onClick }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                aria-label={label}
+                title={label}
+                className="p-2.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                <Icon className="w-[18px] h-[18px]" />
+              </button>
+            ))}
             <button
               type="button"
               onClick={() =>
                 handleOpenAddModal(filterDivision !== 'ALL' ? filterDivision : 'unassigned')
               }
-              className="inline-flex items-center gap-1.5 font-heading bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-4 py-2 rounded-xl shadow-[0_1px_2px_rgba(29,78,216,0.28)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1"
+              aria-label="เพิ่มเจ้าหน้าที่"
+              className="ml-1 inline-flex items-center gap-1.5 font-heading bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium px-3 sm:px-4 py-2 rounded-xl transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
             >
               <Plus className="w-4 h-4" />
-              <span>เพิ่มเจ้าหน้าที่</span>
+              <span className="hidden sm:inline">เพิ่มเจ้าหน้าที่</span>
             </button>
           </div>
         </div>
       </header>
 
+      {/* แถบเมนูล่างสำหรับมือถือ */}
+      <nav aria-label="เมนูหลัก" className="no-print lg:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">
+        {VIEWS.map(({ mode, label, icon: Icon }) => (
+          <button
+            key={mode}
+            type="button"
+            aria-current={currentView === mode ? 'page' : undefined}
+            onClick={() => setCurrentView(mode)}
+            className={`flex flex-col items-center gap-1 py-2 text-xs font-heading ${
+              currentView === mode ? 'text-blue-700 font-semibold' : 'text-slate-500'
+            }`}
+          >
+            <Icon className="w-5 h-5" />
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {/* Main Workspace */}
       <main
         id="top"
-        className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5"
+        className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-8 space-y-5"
       >
         {/* Google Sheets Sync Strip (No Gmail Login Required) */}
         <section
           aria-label="การเชื่อมต่อฐานข้อมูล Google Sheets"
-          className={`rounded-2xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
+          className={`no-print rounded-2xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
             sheetConnection
               ? syncState === 'error'
                 ? 'bg-red-50/85 border-red-200/90'
@@ -1003,6 +1048,8 @@ export default function App() {
           )}
         </section>
 
+        {(currentView === ViewMode.BOARD || currentView === ViewMode.TABLE) && (
+        <>
         {/* Executive Overview Strip */}
         <section
           aria-label="ภาพรวมการจัดสรรอัตรากำลัง"
@@ -1161,7 +1208,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={handleExportCSV}
+                onClick={() => handleExportCSV()}
                 className="lg:hidden inline-flex items-center gap-1.5 font-heading bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium px-3 py-2 rounded-xl border border-slate-200/90 transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500" />
@@ -1180,40 +1227,38 @@ export default function App() {
                 </button>
               )}
 
-              <div
-                role="group"
-                aria-label="สลับมุมมองการแสดงผล"
-                className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70 shrink-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => setCurrentView(ViewMode.BOARD)}
-                  className={`font-heading px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    currentView === ViewMode.BOARD
-                      ? 'bg-white text-blue-700 shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  บอร์ด
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrentView(ViewMode.TABLE)}
-                  className={`font-heading px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    currentView === ViewMode.TABLE
-                      ? 'bg-white text-blue-700 shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  ตาราง
-                </button>
-              </div>
             </div>
           </div>
         </div>
 
+        </>
+        )}
+
         {/* Active View Content */}
-        {currentView === ViewMode.BOARD ? (
+        {currentView === ViewMode.DASHBOARD ? (
+          <DashboardView
+            divisions={divisionsList}
+            staff={staffList}
+            onOpenDivision={(divId) => {
+              setSearchQuery('');
+              setFilterDivision(divId);
+              setCurrentView(ViewMode.BOARD);
+              window.scrollTo({ top: 0 });
+            }}
+            onOpenPending={() => {
+              resetFilters();
+              setCurrentView(ViewMode.BOARD);
+              window.scrollTo({ top: 0 });
+            }}
+            onOpenReport={() => {
+              setCurrentView(ViewMode.REPORT);
+              window.scrollTo({ top: 0 });
+            }}
+            onOpenStaff={handleOpenEditModal}
+          />
+        ) : currentView === ViewMode.REPORT ? (
+          <ReportView divisions={divisionsList} staff={staffList} onExportCsv={handleExportCSV} />
+        ) : currentView === ViewMode.BOARD ? (
           <BoardView
             divisions={visibleDivisions}
             allDivisions={divisionsList}
