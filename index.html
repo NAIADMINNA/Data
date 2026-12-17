@@ -9,11 +9,20 @@
     <meta property="og:description" content="ระบบบริหารและจัดสรรรายชื่อเจ้าหน้าที่ตามกลุ่มงาน รองรับการลากวาง (Drag & Drop) นำเข้าหลายรายชื่อ และส่งออกไฟล์ Excel (CSV)" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // ตั้งค่าโหมดมืดก่อนวาดหน้าจอ เพื่อไม่ให้เห็นแสงสว่างวาบ
+      try {
+        var t = localStorage.getItem('doe_staff_theme_v1');
+        if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#f4f6fa] text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
+  <body class="bg-app text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
