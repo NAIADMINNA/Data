@@ -27,7 +27,6 @@ import {
   formatDivisionOptionLabel,
   getLeadershipRank,
   getStaffTypeColor,
-  getThaiInitial,
 } from '../constants/divisions';
 import { Division, LeadershipRole, StaffMember, SubSection } from '../types';
 
@@ -189,8 +188,13 @@ export function BoardView({
     }
   };
 
-  const renderMoveSelector = (person: StaffMember, closeOnMove = false) => {
+  const renderMoveSelector = (
+    person: StaffMember,
+    closeOnMove = false,
+    variant: 'default' | 'pool' = 'default'
+  ) => {
     const currentValue = encodeAssignmentTarget(person.divisionId, person.sectionId || '');
+    const isPoolVariant = variant === 'pool';
     return (
       <div className="relative flex items-center min-w-0">
         <select
@@ -204,11 +208,19 @@ export function BoardView({
             }
             onMoveStaff(person.id, divisionId, sectionId);
           }}
-          className="w-full appearance-none pl-2.5 pr-7 py-1.5 rounded-lg text-xs text-slate-800 bg-white hover:bg-slate-50 border border-slate-300/90 hover:border-slate-400 transition-colors cursor-pointer truncate focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className={`w-full appearance-none transition-colors cursor-pointer truncate focus:outline-none focus:ring-2 ${
+            isPoolVariant
+              ? 'pl-2.5 pr-6 py-1.5 rounded-lg font-heading text-[11.5px] font-medium bg-amber-50/75 hover:bg-amber-100/80 border border-amber-200/90 hover:border-amber-300 text-amber-900 focus:ring-amber-500/40'
+              : 'pl-2.5 pr-7 py-1.5 rounded-lg text-xs text-slate-800 bg-white hover:bg-slate-50 border border-slate-300/90 hover:border-slate-400 focus:ring-blue-500'
+          }`}
         >
           {allDivisions.map((d) => (
             <React.Fragment key={d.id}>
-              <option value={d.id}>{formatDivisionOptionLabel(d, true)}</option>
+              <option value={d.id}>
+                {d.isPool && isPoolVariant
+                  ? 'เลือกกลุ่มงาน'
+                  : formatDivisionOptionLabel(d, true)}
+              </option>
               {!d.isPool &&
                 (d.sections || []).map((sec) => (
                   <option key={sec.id} value={encodeAssignmentTarget(d.id, sec.id)}>
@@ -219,7 +231,9 @@ export function BoardView({
           ))}
         </select>
         <ChevronDown
-          className="w-3.5 h-3.5 text-slate-400 absolute right-2 pointer-events-none"
+          className={`w-3.5 h-3.5 absolute right-2 pointer-events-none ${
+            isPoolVariant ? 'text-amber-700' : 'text-slate-400'
+          }`}
           aria-hidden="true"
         />
       </div>
@@ -837,35 +851,45 @@ export function BoardView({
                   : 'border border-slate-200/85 shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-14px_rgba(15,23,42,0.08)]'
             }`}
           >
+            {/* Top Accent Bar matching Division Cards */}
+            <div
+              className={`h-[3px] w-full shrink-0 ${
+                poolMembers.length > 0
+                  ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-amber-400'
+                  : 'bg-emerald-500/75'
+              }`}
+              aria-hidden="true"
+            />
+
             {/* Left Panel Header */}
-            <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-amber-50/80 via-amber-50/35 to-white border-b border-slate-200/75 space-y-2.5 shrink-0">
+            <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-amber-50/75 via-amber-50/25 to-white border-b border-slate-200/80 space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-3 min-w-0">
                   <span
                     className={`w-9 h-9 rounded-xl font-heading text-xs font-bold flex items-center justify-center shrink-0 ${
                       poolMembers.length > 0
-                        ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-[0_2px_6px_rgba(217,119,6,0.28)]'
+                        ? 'bg-gradient-to-br from-amber-500 to-amber-600 text-white shadow-[0_3px_10px_-2px_rgba(217,119,6,0.38)]'
                         : 'bg-amber-100/70 text-amber-800 border border-amber-200/70'
                     }`}
                   >
                     รอ
                   </span>
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <h2 className="font-heading font-semibold text-sm sm:text-[15px] text-slate-900 truncate">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <h2 className="font-heading font-bold text-[15px] text-slate-900 truncate">
                         รายชื่อรอจัดสรร
                       </h2>
                       <span className="text-slate-300" aria-hidden="true">
                         ·
                       </span>
-                      <span className="text-xs sm:text-sm text-amber-800 font-medium tabular-nums whitespace-nowrap">
+                      <span className="font-heading text-xs sm:text-[13px] text-amber-700 font-semibold tabular-nums whitespace-nowrap">
                         {hasPoolFilter
                           ? `แสดง ${displayedPoolMembers.length} / ${poolMembers.length} คน`
                           : `${poolMembers.length} คน`}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-slate-500 truncate">
-                      ลากรายชื่อไปวางในการ์ดกลุ่มงาน/ฝ่ายทางขวา หรือเลือกสังกัดจากแถว
+                      ลากไปวางในกลุ่มงาน/ฝ่ายทางขวา หรือกดเลือกกลุ่มงานจากแถว
                     </p>
                   </div>
                 </div>
@@ -873,7 +897,7 @@ export function BoardView({
                 <button
                   type="button"
                   onClick={() => onAddInDivision(poolDivision.id)}
-                  className="inline-flex items-center gap-1 font-heading text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-amber-50/70 border border-slate-200/90 hover:border-amber-200 px-3 py-1.5 rounded-xl transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="inline-flex items-center gap-1 font-heading text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-amber-50/70 border border-slate-200/90 hover:border-amber-200 px-3 py-1.5 rounded-xl transition-colors whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   <Plus className="w-3.5 h-3.5 text-amber-600" />
                   <span>เพิ่มรายชื่อ</span>
@@ -894,7 +918,7 @@ export function BoardView({
                       onChange={(e) => setPoolSearchQuery(e.target.value)}
                       placeholder="พิมพ์ค้นหาชื่อ-สกุล ตำแหน่ง หรือประเภทในรายชื่อรอจัดสรร..."
                       aria-label="พิมพ์ค้นหารายชื่อรอจัดสรร"
-                      className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200/90 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500 text-xs text-slate-900 placeholder:text-slate-400 transition-colors"
+                      className="w-full pl-8 pr-7 py-2 rounded-xl border border-slate-200/90 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500 text-xs sm:text-[13px] text-slate-900 placeholder:text-slate-400 transition-colors"
                     />
                     {poolSearchQuery && (
                       <button
@@ -983,127 +1007,119 @@ export function BoardView({
 
             {/* Left Panel Body */}
             {poolMembers.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-slate-400 leading-relaxed">
+              <div className="px-5 py-10 text-center text-xs text-slate-400 leading-relaxed">
                 {isDropTarget
                   ? 'ปล่อยเมาส์เพื่อย้ายกลับมาพักในรายชื่อรอจัดสรร'
-                  : 'ไม่มีรายชื่อรอจัดสรร · ลากรายชื่อจากกลุ่มงานทางขวามาวางที่นี่หากต้องการพักสังกัด'}
+                  : 'จัดสรรครบทุกรายชื่อแล้ว · ลากรายชื่อจากกลุ่มงานทางขวามาวางที่นี่หากต้องการพักสังกัด'}
               </div>
             ) : isSplitMode ? (
-              /* Compact Zero-Overflow Table for Left Sticky Panel */
-              <div className="flex-1 overflow-y-auto overflow-x-auto max-h-[380px] xl:max-h-none subtle-scrollbar">
-                <table className="w-full text-sm text-left">
-                  <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200/80 text-slate-600 font-heading text-xs">
-                    <tr>
-                      <th scope="col" className="px-3 py-2.5 w-12 text-right tabular-nums whitespace-nowrap">
-                        ลำดับ
-                      </th>
-                      <th scope="col" className="px-3 py-2.5 whitespace-nowrap">
-                        รายชื่อ · ตำแหน่ง · ประเภท
-                      </th>
-                      <th scope="col" className="px-3 py-2.5 w-44 min-w-[160px] whitespace-nowrap">
-                        จัดสรรเข้ากลุ่มงาน / ฝ่าย
-                      </th>
-                      <th scope="col" className="px-2.5 py-2.5 w-16 text-center whitespace-nowrap">
-                        จัดการ
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {displayedPoolMembers.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
-                          <span>ไม่พบรายชื่อที่ตรงกับคำค้นหาหรือตัวกรองที่เลือก</span>
-                          <button
-                            type="button"
-                            onClick={resetPoolFilters}
-                            className="ml-2 font-heading font-medium text-blue-600 hover:underline"
-                          >
-                            แสดงทั้งหมด ({poolMembers.length} คน)
-                          </button>
-                        </td>
-                      </tr>
-                    ) : (
-                      displayedPoolMembers.map((person, idx) => {
-                        const isDragging = draggedStaffId === person.id;
-                        return (
-                          <tr
-                            key={person.id}
-                            draggable
-                            onDragStart={(e) => handleDragStart(e, person.id)}
-                            onDragEnd={handleDragEnd}
-                            className={`group hover:bg-amber-50/35 cursor-grab active:cursor-grabbing transition-colors ${
-                              isDragging ? 'opacity-35' : 'opacity-100'
-                            }`}
-                          >
-                            <td className="px-3 py-2.5 text-right text-slate-400 tabular-nums whitespace-nowrap align-top">
-                              <div className="inline-flex items-center justify-end gap-1 mt-1">
-                                <GripVertical
-                                  className="w-3.5 h-3.5 text-slate-300 group-hover:text-amber-500 shrink-0 transition-colors"
-                                  aria-hidden="true"
-                                />
-                                <span className="text-xs">{idx + 1}</span>
+              /* Clean, Zero-Horizontal-Scroll Directory List for Left Sticky Panel */
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="px-4 py-2 bg-slate-50/85 border-b border-slate-200/75 flex items-center justify-between gap-2 text-[11px] font-heading font-medium text-slate-400 shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 text-right tabular-nums shrink-0">ลำดับ</span>
+                    <span>ชื่อ-สกุล · ตำแหน่ง · ประเภท</span>
+                  </div>
+                  <span className="pr-1 shrink-0">จัดสรร / จัดการ</span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto max-h-[420px] xl:max-h-none subtle-scrollbar divide-y divide-slate-100/95">
+                  {displayedPoolMembers.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-xs text-slate-500">
+                      <span>ไม่พบรายชื่อที่ตรงกับคำค้นหาหรือตัวกรองที่เลือก</span>
+                      <button
+                        type="button"
+                        onClick={resetPoolFilters}
+                        className="ml-2 font-heading font-medium text-blue-600 hover:underline"
+                      >
+                        แสดงทั้งหมด ({poolMembers.length} คน)
+                      </button>
+                    </div>
+                  ) : (
+                    displayedPoolMembers.map((person, idx) => {
+                      const isDragging = draggedStaffId === person.id;
+                      return (
+                        <div
+                          key={person.id}
+                          draggable
+                          onDragStart={(e) => handleDragStart(e, person.id)}
+                          onDragEnd={handleDragEnd}
+                          className={`group px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing transition-colors ${
+                            isDragging
+                              ? 'opacity-35 bg-amber-50/40'
+                              : idx % 2 === 1
+                                ? 'bg-slate-50/40 hover:bg-amber-50/45'
+                                : 'bg-white hover:bg-amber-50/45'
+                          }`}
+                        >
+                          {/* Left: Grip + Index + Unobstructed Name & Role */}
+                          <div className="flex items-start gap-2 min-w-0 flex-1">
+                            <div className="flex items-center gap-0.5 mt-0.5 shrink-0">
+                              <GripVertical
+                                className="w-3.5 h-3.5 text-slate-300 opacity-60 group-hover:opacity-100 group-hover:text-amber-500 transition-opacity"
+                                aria-hidden="true"
+                              />
+                              <span className="text-xs text-slate-400 tabular-nums min-w-[1.5rem] text-right font-medium">
+                                {idx + 1}.
+                              </span>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[14px] font-semibold text-slate-900 leading-snug">
+                                {person.name}
                               </div>
-                            </td>
-                            <td className="px-3 py-2.5 align-top">
-                              <div className="flex items-start gap-2.5 min-w-0">
-                                <div className="w-7 h-7 mt-0.5 rounded-full bg-amber-100/80 text-amber-900 font-heading text-xs font-semibold flex items-center justify-center shrink-0">
-                                  {getThaiInitial(person.name)}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="font-medium text-slate-900 leading-snug">
-                                    {person.name}
-                                  </div>
-                                  <div className="mt-0.5 text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                    <span>{person.role || 'ไม่ระบุตำแหน่ง'}</span>
-                                    {person.staffType && (
-                                      <>
-                                        <span className="text-slate-300" aria-hidden="true">
-                                          ·
-                                        </span>
-                                        <span className="text-slate-600 font-medium">
-                                          {person.staffType}
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
+                              <div className="mt-0.5 text-[12.5px] text-slate-600 leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span>{person.role || 'ไม่ระบุตำแหน่ง'}</span>
+                                {person.staffType && (
+                                  <>
+                                    <span className="text-slate-300" aria-hidden="true">
+                                      ·
+                                    </span>
+                                    <span className="text-slate-500 text-xs">
+                                      {person.staffType}
+                                    </span>
+                                  </>
+                                )}
                               </div>
-                            </td>
-                            <td className="px-3 py-2 align-middle">{renderMoveSelector(person)}</td>
-                            <td className="px-2.5 py-2.5 text-center whitespace-nowrap align-middle">
-                              <div className="inline-flex items-center justify-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => onEditStaff(person)}
-                                  title="แก้ไขข้อมูล"
-                                  aria-label={`แก้ไขข้อมูล ${person.name}`}
-                                  className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteStaff(person)}
-                                  title="ลบรายชื่อ"
-                                  aria-label={`ลบรายชื่อ ${person.name}`}
-                                  className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                            </div>
+                          </div>
+
+                          {/* Right: Sleek 1-Click Assign Select + Quiet Edit/Delete Icons */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <div className="w-[112px] sm:w-[118px]">
+                              {renderMoveSelector(person, false, 'pool')}
+                            </div>
+                            <div className="inline-flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => onEditStaff(person)}
+                                title="แก้ไขข้อมูล"
+                                aria-label={`แก้ไขข้อมูล ${person.name}`}
+                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteStaff(person)}
+                                title="ลบรายชื่อ"
+                                aria-label={`ลบรายชื่อ ${person.name}`}
+                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             ) : (
               /* Full-Width 6-Column Table when only Unassigned Pool is selected */
               <div className="overflow-x-auto subtle-scrollbar">
                 <table className="w-full text-sm text-left">
-                  <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200/80 text-slate-600 font-heading text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs border-b border-slate-200/80 text-slate-500 font-heading text-xs">
                     <tr>
                       <th scope="col" className="px-4 py-2.5 w-14 text-right tabular-nums whitespace-nowrap">
                         ลำดับ
@@ -1117,7 +1133,7 @@ export function BoardView({
                       <th scope="col" className="px-4 py-2.5 whitespace-nowrap">
                         ประเภท
                       </th>
-                      <th scope="col" className="px-4 py-2.5 w-72 min-w-[220px] whitespace-nowrap">
+                      <th scope="col" className="px-4 py-2.5 w-64 min-w-[200px] whitespace-nowrap">
                         เลือกจัดสรรกลุ่มงาน / ฝ่าย
                       </th>
                       <th scope="col" className="px-4 py-2.5 w-24 text-center whitespace-nowrap">
@@ -1125,7 +1141,7 @@ export function BoardView({
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100/90">
                     {displayedPoolMembers.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-4 py-8 text-center text-xs text-slate-500">
@@ -1143,25 +1159,26 @@ export function BoardView({
                       displayedPoolMembers.map((person, idx) => (
                         <tr
                           key={person.id}
-                          className="group hover:bg-amber-50/25 transition-colors"
+                          className={`group transition-colors ${
+                            idx % 2 === 1
+                              ? 'bg-slate-50/40 hover:bg-amber-50/40'
+                              : 'bg-white hover:bg-amber-50/40'
+                          }`}
                         >
-                          <td className="px-4 py-2.5 text-right text-slate-400 tabular-nums whitespace-nowrap">
-                            {idx + 1}
+                          <td className="px-4 py-3 text-right text-slate-400 tabular-nums whitespace-nowrap">
+                            {idx + 1}.
                           </td>
-                          <td className="px-4 py-2.5">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-7 h-7 rounded-full bg-amber-100/80 text-amber-900 font-heading text-xs font-semibold flex items-center justify-center shrink-0">
-                                {getThaiInitial(person.name)}
-                              </div>
-                              <span className="font-medium text-slate-900">{person.name}</span>
-                            </div>
+                          <td className="px-4 py-3 font-semibold text-slate-900">
+                            {person.name}
                           </td>
-                          <td className="px-4 py-2.5 text-slate-600">{person.role || '-'}</td>
-                          <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                          <td className="px-4 py-3 text-slate-700">{person.role || '-'}</td>
+                          <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
                             {person.staffType || '-'}
                           </td>
-                          <td className="px-4 py-2">{renderMoveSelector(person)}</td>
-                          <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                          <td className="px-4 py-2.5">
+                            {renderMoveSelector(person, false, 'pool')}
+                          </td>
+                          <td className="px-4 py-3 text-center whitespace-nowrap">
                             <div className="inline-flex items-center justify-center gap-1">
                               <button
                                 type="button"
