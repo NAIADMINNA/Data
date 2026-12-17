@@ -3,6 +3,8 @@ export { INITIAL_STAFF } from '../data/initialStaff';
 
 export const STORAGE_KEY = 'doe_staff_division_assignment_v1';
 export const DIVISIONS_STORAGE_KEY = 'doe_staff_divisions_v1';
+export const ACTIVITY_STORAGE_KEY = 'doe_staff_activity_v1';
+export const THEME_STORAGE_KEY = 'doe_staff_theme_v1';
 
 export const DIVISIONS: Division[] = [
   { id: 'unassigned', num: '-', name: 'รายชื่อรอจัดสรร (ยังไม่ระบุกลุ่มงาน)', isPool: true },
@@ -84,3 +86,41 @@ export function getThaiInitial(fullName: string): string {
   return target.charAt(0).toUpperCase() || '?';
 }
 
+
+/** สีประจำประเภทบุคลากร ใช้ร่วมกันในแดชบอร์ดและรายงาน */
+export const STAFF_TYPE_COLORS: Record<string, string> = {
+  ข้าราชการ: '#2563eb',
+  พนักงานราชการ: '#0d9488',
+  พนักงานกองทุน: '#7c3aed',
+  ลูกจ้างประจำ: '#d97706',
+  ลูกจ้างชั่วคราว: '#db2777',
+  จ้างเหมาบริการ: '#64748b',
+};
+export const STAFF_TYPE_FALLBACK_COLOR = '#94a3b8';
+
+export function getStaffTypeColor(staffType?: string): string {
+  const key = (staffType || '').trim();
+  return STAFF_TYPE_COLORS[key] || STAFF_TYPE_FALLBACK_COLOR;
+}
+
+/** วันที่แบบไทย พ.ศ. เช่น 17 ธันวาคม 2569 */
+export function formatThaiDate(date: Date = new Date()): string {
+  return date.toLocaleDateString('th-TH-u-ca-buddhist', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export function formatThaiTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** บอกเวลาแบบสั้น เช่น "เมื่อสักครู่", "5 นาทีที่แล้ว" */
+export function formatRelativeThai(ts: number, now: number = Date.now()): string {
+  const diff = Math.max(0, Math.round((now - ts) / 1000));
+  if (diff < 45) return 'เมื่อสักครู่';
+  if (diff < 3600) return `${Math.round(diff / 60)} นาทีที่แล้ว`;
+  if (diff < 86400) return `${Math.round(diff / 3600)} ชั่วโมงที่แล้ว`;
+  return `${Math.round(diff / 86400)} วันที่แล้ว`;
+}
