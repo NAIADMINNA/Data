@@ -16,12 +16,14 @@ export interface SheetConnectionInfo {
   webAppUrl: string;
   spreadsheetTitle: string;
   spreadsheetUrl: string;
+  supportsSections: boolean;
 }
 
 export interface LoadedAppsScriptData {
   spreadsheetTitle: string;
   spreadsheetUrl: string;
   empty: boolean;
+  supportsSections: boolean;
   divisions: Division[];
   staff: StaffMember[];
 }
@@ -29,6 +31,7 @@ export interface LoadedAppsScriptData {
 export interface SavedAppsScriptResult {
   spreadsheetTitle: string;
   spreadsheetUrl: string;
+  supportsSections: boolean;
   staffCount: number;
   divisionCount: number;
   updatedAt: string;
@@ -217,6 +220,8 @@ export async function loadFromAppsScript(webAppUrl: string): Promise<LoadedAppsS
 
   const divisions = normalizeDivisions(data.divisions);
   const staff = normalizeStaff(data.staff, divisions);
+  const supportsSections =
+    data.supportsSections === true || Number(data.schemaVersion) >= 2;
 
   return {
     spreadsheetTitle:
@@ -225,6 +230,7 @@ export async function loadFromAppsScript(webAppUrl: string): Promise<LoadedAppsS
         : 'Google Sheet ที่เชื่อมต่อ',
     spreadsheetUrl: typeof data.spreadsheetUrl === 'string' ? data.spreadsheetUrl : '',
     empty: Boolean(data.empty),
+    supportsSections,
     divisions,
     staff,
   };
@@ -274,12 +280,16 @@ export async function saveToAppsScript(
     );
   }
 
+  const supportsSections =
+    data.supportsSections === true || Number(data.schemaVersion) >= 2;
+
   return {
     spreadsheetTitle:
       typeof data.spreadsheetTitle === 'string' && data.spreadsheetTitle.trim()
         ? data.spreadsheetTitle.trim()
         : 'Google Sheet ที่เชื่อมต่อ',
     spreadsheetUrl: typeof data.spreadsheetUrl === 'string' ? data.spreadsheetUrl : '',
+    supportsSections,
     staffCount: typeof data.staffCount === 'number' ? data.staffCount : staff.length,
     divisionCount:
       typeof data.divisionCount === 'number'
@@ -305,7 +315,14 @@ const STAFF_HEADERS = [
   'ชื่อฝ่าย',
 ];
 
-const DIVISIONS_HEADERS = ['รหัสกลุ่มงาน', 'ลำดับ', 'ชื่อกลุ่มงาน', 'ฝ่ายย่อย (JSON)'];
+const DIVISIONS_HEADERS = [
+  'รหัสกลุ่มงาน',
+  'ลำดับ',
+  'ชื่อกลุ่มงาน',
+  'ฝ่ายย่อย (JSON)',
+  'รายชื่อฝ่ายย่อย',
+];
+const SCHEMA_VERSION = 2;
 
 function jsonResponse(payload) {
   return ContentService
@@ -336,6 +353,8 @@ function doGet() {
       return jsonResponse({
         ok: true,
         empty: true,
+        schemaVersion: SCHEMA_VERSION,
+        supportsSections: true,
         spreadsheetTitle: ss.getName(),
         spreadsheetUrl: ss.getUrl(),
         divisions: [],
@@ -391,6 +410,8 @@ function doGet() {
     return jsonResponse({
       ok: true,
       empty: isEmpty,
+      schemaVersion: SCHEMA_VERSION,
+      supportsSections: true,
       spreadsheetTitle: ss.getName(),
       spreadsheetUrl: ss.getUrl(),
       divisions: divisions,
@@ -418,9 +439,11 @@ function doPost(e) {
       if (!d || !d.id || !d.name || d.id === 'unassigned') return;
       divMap[d.id] = d.name;
       const secs = Array.isArray(d.sections) ? d.sections : [];
+      const secNames = [];
       secs.forEach(function (sec) {
         if (sec && sec.id && sec.name) {
           sectionMap[d.id + '::' + sec.id] = sec.name;
+          secNames.push(String(sec.name));
         }
       });
       divRows.push([
@@ -428,6 +451,7 @@ function doPost(e) {
         String(idx + 1),
         String(d.name),
         secs.length > 0 ? JSON.stringify(secs) : '',
+        secNames.join(', '),
       ]);
     });
 
@@ -482,6 +506,8 @@ function doPost(e) {
 
     return jsonResponse({
       ok: true,
+      schemaVersion: SCHEMA_VERSION,
+      supportsSections: true,
       spreadsheetTitle: ss.getName(),
       spreadsheetUrl: ss.getUrl(),
       staffCount: staffRows.length - 1,

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
+  CloudUpload,
   Code2,
   Copy,
   ExternalLink,
@@ -23,9 +25,11 @@ interface AppsScriptModalProps {
   isOpen: boolean;
   connection: SheetConnectionInfo | null;
   isBusy: boolean;
+  needsScriptUpgrade?: boolean;
   errorMessage: string | null;
   onClose: () => void;
   onConnect: (webAppUrl: string) => void;
+  onSaveNow?: () => void;
   onDisconnect: () => void;
 }
 
@@ -33,16 +37,18 @@ export function AppsScriptModal({
   isOpen,
   connection,
   isBusy,
+  needsScriptUpgrade = false,
   errorMessage,
   onClose,
   onConnect,
+  onSaveNow,
   onDisconnect,
 }: AppsScriptModalProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inputError, setInputError] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
-  const [showGuide, setShowGuide] = useState(!connection);
+  const [showGuide, setShowGuide] = useState(!connection || needsScriptUpgrade);
 
   useEffect(() => {
     if (isOpen) {
@@ -50,9 +56,9 @@ export function AppsScriptModal({
       setInputError('');
       setCopiedCode(false);
       setCopiedShareLink(false);
-      setShowGuide(!connection);
+      setShowGuide(!connection || needsScriptUpgrade);
     }
-  }, [isOpen, connection]);
+  }, [isOpen, connection, needsScriptUpgrade]);
 
   useEffect(() => {
     if (!isOpen || isBusy) return;
@@ -155,7 +161,22 @@ export function AppsScriptModal({
                     {connection.spreadsheetTitle}
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onSaveNow && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={onSaveNow}
+                      className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CloudUpload className="w-3.5 h-3.5" />
+                      )}
+                      <span>บันทึกลง Sheet ตอนนี้</span>
+                    </button>
+                  )}
                   {connection.spreadsheetUrl && (
                     <a
                       href={connection.spreadsheetUrl}
@@ -199,6 +220,40 @@ export function AppsScriptModal({
                     </>
                   )}
                 </button>
+              </div>
+            </div>
+          )}
+
+          {connection && needsScriptUpgrade && (
+            <div
+              role="alert"
+              className="rounded-xl bg-amber-50/90 border border-amber-300/90 p-4 space-y-2.5 text-xs text-amber-950"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1.5 min-w-0">
+                  <div className="font-heading text-sm font-bold text-amber-900">
+                    ตรวจพบว่าโค้ด Apps Script ใน Google Sheet ยังเป็นเวอร์ชันเดิม (ยังไม่รองรับ "ฝ่ายย่อย")
+                  </div>
+                  <p className="leading-relaxed text-amber-900/90">
+                    จึงทำให้ชื่อฝ่ายที่เพิ่มใหม่ยังไม่ถูกบันทึกลงในชีต — กรุณาอัปเดตโค้ดใน Google Sheet เดิมเพียง 3 ขั้นตอน (ใช้ลิงก์เดิมได้ทันที ไม่ต้องสร้างชีตใหม่):
+                  </p>
+                  <ol className="list-decimal list-inside space-y-1 leading-relaxed text-amber-950">
+                    <li>
+                      เปิด Google Sheet เดิม แล้วไปที่{' '}
+                      <strong>ส่วนขยาย (Extensions) &gt; Apps Script</strong>
+                    </li>
+                    <li>
+                      กดปุ่ม <strong>"คัดลอกโค้ด Apps Script"</strong> ด้านล่างไปวางทับโค้ดเก่าทั้งหมด แล้วกดบันทึก (Ctrl+S)
+                    </li>
+                    <li>
+                      กด <strong>ทำให้ใช้งานได้ (Deploy) &gt; จัดการการทำให้ใช้งานได้ (Manage deployments)</strong>{' '}
+                      → กดไอคอนรูปดินสอ → ช่องเวอร์ชันเลือก{' '}
+                      <strong>"เวอร์ชันใหม่ (New version)"</strong> → กด <strong>ทำให้ใช้งานได้</strong>{' '}
+                      แล้วกลับมากดปุ่ม <strong>"บันทึกลง Sheet ตอนนี้"</strong> ด้านบน
+                    </li>
+                  </ol>
+                </div>
               </div>
             </div>
           )}
