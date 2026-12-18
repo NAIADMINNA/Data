@@ -1,17 +1,23 @@
-import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Crown,
   Eye,
   EyeOff,
+  FileDown,
   Hourglass,
   MapPin,
   Maximize2,
   Network,
+  Printer,
   Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import {
+  formatDivisionOptionLabel,
+  formatThaiDate,
   getLeadershipRank,
   getStaffTypeColor,
   getThaiInitial,
@@ -27,6 +33,36 @@ interface FlowchartViewProps {
   onOpenPending: () => void;
   onOpenStaff: (member: StaffMember) => void;
 }
+
+type PaperPresetKey = 'a4-landscape' | 'a4-portrait' | 'a3-landscape';
+type PrintFitMode = 'fit-page' | 'fit-width';
+
+const PAPER_PRESETS: Record<
+  PaperPresetKey,
+  { label: string; shortLabel: string; cssSize: string; maxW: number; maxH: number }
+> = {
+  'a4-landscape': {
+    label: 'A4 แนวนอน (แนะนำ)',
+    shortLabel: 'A4 แนวนอน',
+    cssSize: 'A4 landscape',
+    maxW: 1050,
+    maxH: 640,
+  },
+  'a4-portrait': {
+    label: 'A4 แนวตั้ง',
+    shortLabel: 'A4 แนวตั้ง',
+    cssSize: 'A4 portrait',
+    maxW: 720,
+    maxH: 965,
+  },
+  'a3-landscape': {
+    label: 'A3 แนวนอน (ผังใหญ่)',
+    shortLabel: 'A3 แนวนอน',
+    cssSize: 'A3 landscape',
+    maxW: 1515,
+    maxH: 965,
+  },
+};
 
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 1.4;
@@ -126,7 +162,15 @@ export function FlowchartView({
 }: FlowchartViewProps) {
   const [leadersOnly, setLeadersOnly] = useState(false);
   const [hideEmpty, setHideEmpty] = useState(false);
+  const [selectedDivisionId, setSelectedDivisionId] = useState<string>('ALL');
   const [zoom, setZoom] = useState(1);
+
+  // ตั้งค่าหน้ากระดาษสำหรับพิมพ์ / บันทึก PDF
+  const [showPrintPanel, setShowPrintPanel] = useState(false);
+  const [paperPreset, setPaperPreset] = useState<PaperPresetKey>('a4-landscape');
+  const [printFitMode, setPrintFitMode] = useState<PrintFitMode>('fit-page');
+  const [printScale, setPrintScale] = useState(1);
+
   const canvasRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -135,24 +179,66 @@ export function FlowchartView({
   const pool = staff.filter((s) => s.divisionId === 'unassigned');
   const assignedCount = staff.length - pool.length;
 
+  useEffect(() => {
+    if (selectedDivisionId !== 'ALL' && !regular.some((d) => d.id === selectedDivisionId)) {
+      setSelectedDivisionId('ALL');
+    }
+  }, [regular, selectedDivisionId]);
+
   const rows = useMemo(
     () =>
       regular.map((div) => {
         const members = staff.filter((s) => s.divisionId === div.id);
         const sections = div.sections || [];
         const sectionIds = new Set(sections.map((s) => s.id));
+        const directAll =
+          sections.length > 0 ? members.filter((m) => !m.sectionId || !sectionIds.has(m.sectionId)) : [];
+        const directHeads = directAll.filter((m) => m.leadershipRole === 'หัวหน้ากลุ่ม');
+        const directOthers = directAll.filter((m) => m.leadershipRole !== 'หัวหน้ากลุ่ม');
         return {
           div,
           members,
-          sections: sections.map((sec) => ({ sec, members: members.filter((m) => m.sectionId === sec.id) })),
-          direct: sections.length > 0 ? members.filter((m) => !m.sectionId || !sectionIds.has(m.sectionId)) : [],
+          sections: sections.map((sec) => ({
+            sec,
+            members: members.filter((m) => m.sectionId === sec.id),
+          })),
+          directHeads,
+          directOthers,
         };
       }),
     [regular, staff]
   );
 
-  const visibleRows = hideEmpty ? rows.filter((r) => r.members.length > 0) : rows;
+  const isSingleDivision = selectedDivisionId !== 'ALL';
+  const focusedRow = isSingleDivision ? rows.find((r) => r.div.id === selectedDivisionId) : undefined;
+  const visibleRows = isSingleDivision
+    ? focusedRow
+      ? [focusedRow]
+      : []
+    : hideEmpty
+      ? rows.filter((r) => r.members.length > 0)
+      : rows;
   const emptyCount = rows.filter((r) => r.members.length === 0).length;
+  const showPendingBranch = !isSingleDivision && pool.length > 0;
+
+  /** วัดขนาดจริงของผัง (100%) แล้วคำนวณอัตราย่อให้พอดีกระดาษที่เลือก */
+  const measurePrintScale = useCallback(() => {
+    const content = contentRef.current;
+    if (!content) return 1;
+    const prev = content.style.zoom;
+    content.style.zoom = '1';
+    const naturalW = content.scrollWidth;
+    const naturalH = content.scrollHeight;
+    content.style.zoom = prev;
+    if (naturalW <= 0 || naturalH <= 0) return 1;
+    const preset = PAPER_PRESETS[paperPreset];
+    const scaleW = preset.maxW / naturalW;
+    const scaleH = preset.maxH / naturalH;
+    const raw = printFitMode === 'fit-page' ? Math.min(1, scaleW, scaleH) : Math.min(1, scaleW);
+    const clamped = Math.max(0.15, Math.min(1, Math.floor(raw * 1000) / 1000));
+    setPrintScale(clamped);
+    return clamped;
+  }, [paperPreset, printFitMode]);
 
   /** ย่อผังให้พอดีความกว้างของจอ โดยวัดตอนขนาดจริง (100%) */
   const fitToWidth = (minZoom: number = MIN_ZOOM) => {
@@ -164,7 +250,6 @@ export function FlowchartView({
     const natural = content.scrollWidth;
     content.style.zoom = prev;
     if (natural > 0) setZoom(clampZoom(Math.max(minZoom, Math.min(1, canvas.clientWidth / natural))));
-    // รอให้ zoom ใหม่มีผลก่อน แล้วเลื่อนให้โหนดรากอยู่กลางจอ
     window.setTimeout(() => {
       const root = rootRef.current;
       if (!root) return;
@@ -175,12 +260,76 @@ export function FlowchartView({
     }, 60);
   };
 
-  // เปิดหน้าครั้งแรก: ย่อให้เห็นภาพรวมแต่ยังอ่านออก (ไม่ต่ำกว่า 65%) แล้วจัดโหนดรากไว้กลางจอ
   useEffect(() => {
-    const t = window.setTimeout(() => fitToWidth(0.65), 0);
+    const t = window.setTimeout(() => {
+      fitToWidth(isSingleDivision ? 0.75 : 0.65);
+      measurePrintScale();
+    }, 0);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hideEmpty, regular.length, pool.length > 0]);
+  }, [hideEmpty, selectedDivisionId, leadersOnly, regular.length, pool.length > 0]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      measurePrintScale();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [measurePrintScale]);
+
+  useEffect(() => {
+    const onBeforePrint = () => {
+      measurePrintScale();
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    return () => window.removeEventListener('beforeprint', onBeforePrint);
+  }, [measurePrintScale]);
+
+  const handlePrintPdf = () => {
+    measurePrintScale();
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.print();
+      });
+    });
+  };
+
+  const preset = PAPER_PRESETS[paperPreset];
+  const today = formatThaiDate();
+  const printTitle =
+    isSingleDivision && focusedRow
+      ? `ผังโครงสร้างกลุ่มงานที่ ${focusedRow.div.num}: ${focusedRow.div.name}`
+      : 'ผังโครงสร้างกลุ่มงานและบุคลากร';
+  const printSubtitle =
+    isSingleDivision && focusedRow
+      ? `ข้อมูล ณ วันที่ ${today} · รวม ${focusedRow.members.length} คน${
+          focusedRow.sections.length > 0 ? ` · ${focusedRow.sections.length} ฝ่ายย่อย` : ''
+        }${leadersOnly ? ' · แสดงเฉพาะหัวหน้า' : ''}`
+      : `ข้อมูล ณ วันที่ ${today} · บุคลากรทั้งหมด ${staff.length} คน · ${visibleRows.length} กลุ่มงาน${
+          leadersOnly ? ' · แสดงเฉพาะหัวหน้า' : ''
+        }`;
+
+  const printCss = `@media print {
+    @page {
+      size: ${preset.cssSize};
+      margin: 8mm;
+    }
+    .flow-print-area {
+      overflow: visible !important;
+      max-height: none !important;
+      min-height: 0 !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background: #ffffff !important;
+      background-image: none !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .flow-print-tree {
+      zoom: ${printScale} !important;
+      padding: 10px 6px 4px !important;
+    }
+  }`;
 
   const iconBtn =
     'inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200/90 bg-white text-slate-600 hover:text-blue-700 hover:bg-blue-50 transition-colors disabled:opacity-40';
@@ -222,52 +371,272 @@ export function FlowchartView({
     );
   };
 
+  const renderDivisionBranch = (row: (typeof rows)[number]) => {
+    const { div, members, sections, directHeads, directOthers } = row;
+    const hasSections = sections.length > 0;
+    return (
+      <div
+        key={div.id}
+        ref={isSingleDivision ? rootRef : undefined}
+        className={isSingleDivision ? 'flex flex-col items-center' : 'otree-node'}
+        style={accentStyle(div.num)}
+      >
+        {divisionCard(row)}
+
+        {hasSections ? (
+          <>
+            {/* หัวหน้ากลุ่มวางตรงกลางใต้กลุ่มงาน ก่อนแตกแขนงลงฝ่ายย่อย */}
+            {directHeads.length > 0 && (
+              <>
+                <span className="otree-down" aria-hidden="true" />
+                <div className="otree-chain">
+                  {directHeads.map((m) => (
+                    <PersonNode key={m.id} m={m} onOpen={onOpenStaff} />
+                  ))}
+                </div>
+              </>
+            )}
+
+            <span className="otree-down" aria-hidden="true" />
+            <div className="otree-children">
+              {directOthers.length > 0 && (
+                <div className="otree-node">
+                  <div className="otree-subcard w-[232px] rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-center">
+                    <div className="font-heading text-[12px] font-semibold text-slate-700">
+                      สังกัดกลุ่มงานโดยตรง
+                    </div>
+                    <div className="text-[11.5px] text-slate-500 tabular-nums">
+                      {directOthers.length} คน
+                    </div>
+                  </div>
+                  <Chain members={directOthers} leadersOnly={leadersOnly} onOpen={onOpenStaff} />
+                </div>
+              )}
+              {sections.map(({ sec, members: secMembers }) => (
+                <div key={sec.id} className="otree-node">
+                  <div className="otree-subcard w-[232px] rounded-xl border border-slate-200 bg-white overflow-hidden text-center shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+                    <span className="flow-section-bar block" />
+                    <div className="px-3 py-2">
+                      <div className="font-heading text-[12px] font-semibold leading-snug text-slate-800">
+                        {sec.name}
+                      </div>
+                      <div className="text-[11.5px] text-slate-500 tabular-nums">
+                        {secMembers.length} คน
+                      </div>
+                    </div>
+                  </div>
+                  <Chain members={secMembers} leadersOnly={leadersOnly} onOpen={onOpenStaff} />
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <Chain members={members} leadersOnly={leadersOnly} onOpen={onOpenStaff} />
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-4 animate-rise-in">
+    <div className="space-y-4 animate-rise-in print-reset">
+      <style>{printCss}</style>
+
       {/* แถบควบคุม */}
-      <div className="no-print bg-white border border-slate-200/85 rounded-2xl px-4 sm:px-5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/75 flex items-center justify-center shrink-0">
-            <Network className="w-4 h-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="font-heading text-[15px] sm:text-base font-bold text-slate-900 leading-tight">
-              ผังโครงสร้างกลุ่มงานและบุคลากร
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              สร้างจากข้อมูลล่าสุดอัตโนมัติ · คลิกกลุ่มงานเพื่อเปิดในบอร์ด คลิกชื่อคนเพื่อแก้ไขข้อมูล
-            </p>
+      <div className="no-print bg-white border border-slate-200/85 rounded-2xl px-4 sm:px-5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/75 flex items-center justify-center shrink-0">
+              <Network className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-heading text-[15px] sm:text-base font-bold text-slate-900 leading-tight">
+                ผังโครงสร้างกลุ่มงานและบุคลากร
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                สร้างจากข้อมูลล่าสุดอัตโนมัติ · คลิกกลุ่มงานเพื่อเปิดในบอร์ด คลิกชื่อคนเพื่อแก้ไขข้อมูล
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* เลือกแสดงทุกกลุ่ม หรือโฟกัสเฉพาะ 1 กลุ่ม (ช่วยให้พิมพ์ลง A4 อ่านชัดมาก) */}
+            <select
+              value={selectedDivisionId}
+              onChange={(e) => setSelectedDivisionId(e.target.value)}
+              aria-label="เลือกกลุ่มงานที่แสดงในแผนผัง"
+              className="max-w-[240px] px-3 py-1.5 rounded-xl border border-slate-200/90 bg-slate-50/75 hover:bg-white focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 text-xs font-medium text-slate-800 transition-colors"
+            >
+              <option value="ALL">ทุกกลุ่มงาน ({regular.length} กลุ่ม)</option>
+              {regular.map((div) => (
+                <option key={div.id} value={div.id}>
+                  {formatDivisionOptionLabel(div, true)}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setLeadersOnly((v) => !v)}
+              className={pill(leadersOnly)}
+              aria-pressed={leadersOnly}
+            >
+              {leadersOnly ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {leadersOnly ? 'แสดงทุกคน' : 'เฉพาะหัวหน้า'}
+            </button>
+
+            {!isSingleDivision && emptyCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setHideEmpty((v) => !v)}
+                className={pill(hideEmpty)}
+                aria-pressed={hideEmpty}
+              >
+                {hideEmpty ? `แสดงกลุ่มงานว่าง (${emptyCount})` : 'ซ่อนกลุ่มงานว่าง'}
+              </button>
+            )}
+
+            <div className="inline-flex items-center gap-1" role="group" aria-label="ย่อขยายผัง">
+              <button
+                type="button"
+                className={iconBtn}
+                onClick={() => setZoom((z) => clampZoom(z - 0.1))}
+                disabled={zoom <= MIN_ZOOM}
+                aria-label="ย่อ"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <span className="w-11 text-center text-xs font-heading font-semibold text-slate-700 tabular-nums">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                className={iconBtn}
+                onClick={() => setZoom((z) => clampZoom(z + 0.1))}
+                disabled={zoom >= MAX_ZOOM}
+                aria-label="ขยาย"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                className={iconBtn}
+                onClick={() => fitToWidth(MIN_ZOOM)}
+                aria-label="พอดีจอ"
+                title="ย่อให้เห็นทั้งผังในความกว้างจอ"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                measurePrintScale();
+                setShowPrintPanel((v) => !v);
+              }}
+              aria-expanded={showPrintPanel}
+              className="inline-flex items-center gap-1.5 font-heading px-3.5 py-1.5 rounded-xl text-xs font-medium bg-blue-700 hover:bg-blue-800 text-white shadow-[0_1px_2px_rgba(29,78,216,0.28)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              <span>พิมพ์ / บันทึก PDF</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setLeadersOnly((v) => !v)} className={pill(leadersOnly)} aria-pressed={leadersOnly}>
-            {leadersOnly ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            {leadersOnly ? 'แสดงทุกคน' : 'เฉพาะหัวหน้า'}
-          </button>
-          {emptyCount > 0 && (
-            <button type="button" onClick={() => setHideEmpty((v) => !v)} className={pill(hideEmpty)} aria-pressed={hideEmpty}>
-              {hideEmpty ? `แสดงกลุ่มงานว่าง (${emptyCount})` : 'ซ่อนกลุ่มงานว่าง'}
-            </button>
-          )}
-          <div className="inline-flex items-center gap-1" role="group" aria-label="ย่อขยายผัง">
-            <button type="button" className={iconBtn} onClick={() => setZoom((z) => clampZoom(z - 0.1))} disabled={zoom <= MIN_ZOOM} aria-label="ย่อ">
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <span className="w-11 text-center text-xs font-heading font-semibold text-slate-700 tabular-nums">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button type="button" className={iconBtn} onClick={() => setZoom((z) => clampZoom(z + 0.1))} disabled={zoom >= MAX_ZOOM} aria-label="ขยาย">
-              <ZoomIn className="w-4 h-4" />
-            </button>
-            <button type="button" className={iconBtn} onClick={() => fitToWidth(MIN_ZOOM)} aria-label="พอดีจอ" title="ย่อให้เห็นทั้งผังในความกว้างจอ">
-              <Maximize2 className="w-4 h-4" />
-            </button>
+        {/* แผงตั้งค่าหน้ากระดาษก่อนพิมพ์ / บันทึกเป็น PDF */}
+        {showPrintPanel && (
+          <div className="pt-3 border-t border-slate-200/80 space-y-2.5 animate-rise-in">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-heading text-xs font-semibold text-slate-600 mr-1">
+                    ขนาดกระดาษ:
+                  </span>
+                  {(Object.keys(PAPER_PRESETS) as PaperPresetKey[]).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setPaperPreset(key)}
+                      aria-pressed={paperPreset === key}
+                      className={pill(paperPreset === key)}
+                    >
+                      {PAPER_PRESETS[key].label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-heading text-xs font-semibold text-slate-600 mr-1">
+                    การปรับขนาด:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPrintFitMode('fit-page')}
+                    aria-pressed={printFitMode === 'fit-page'}
+                    className={pill(printFitMode === 'fit-page')}
+                  >
+                    ย่อพอดี 1 หน้า
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintFitMode('fit-width')}
+                    aria-pressed={printFitMode === 'fit-width'}
+                    className={pill(printFitMode === 'fit-width')}
+                  >
+                    พอดีความกว้าง (ต่อหน้าด้านล่างได้)
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                  สเกลพิมพ์อัตโนมัติ{' '}
+                  <strong className="font-heading font-semibold text-slate-900">
+                    {Math.round(printScale * 100)}%
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={handlePrintPdf}
+                  className="inline-flex items-center gap-1.5 font-heading px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>สั่งพิมพ์ / Save as PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrintPanel(false)}
+                  aria-label="ปิดแถบตั้งค่าการพิมพ์"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {printScale < 0.45 ? (
+              <div className="rounded-xl bg-amber-50/90 border border-amber-200/85 px-3 py-2 flex items-start gap-2 text-xs text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  ผังทั้งหน่วยงานมีขนาดกว้างมาก (ระบบจะย่อเหลือ{' '}
+                  <strong className="font-semibold">{Math.round(printScale * 100)}%</strong> เพื่อให้พอดี{' '}
+                  {preset.shortLabel}) — หากต้องการให้ตัวหนังสือใหญ่และอ่านชัด แนะนำเลือก{' '}
+                  <strong className="font-semibold">A3 แนวนอน</strong>, กด{' '}
+                  <strong className="font-semibold">เฉพาะหัวหน้า</strong> หรือเลือก{' '}
+                  <strong className="font-semibold">พิมพ์ทีละกลุ่มงาน</strong> จากช่องด้านบนครับ
+                </span>
+              </div>
+            ) : (
+              <p className="text-[11.5px] text-slate-500">
+                ระบบจะย่อแผนผังอัตโนมัติให้พอดีกระดาษ {preset.shortLabel} ({Math.round(printScale * 100)}%) โดยไม่ตกขอบ —
+                เมื่อหน้าต่างพิมพ์เปิดขึ้น ให้เลือกเครื่องพิมพ์เป็น <strong>บันทึกเป็น PDF (Save as PDF)</strong> และติ๊กเปิด <strong>กราฟิกพื้นหลัง (Background graphics)</strong> เพื่อให้สีครบถ้วน
+              </p>
+            )}
           </div>
-        </div>
+        )}
       </div>
 
-      {/* คำอธิบายสัญลักษณ์ */}
+      {/* คำอธิบายสัญลักษณ์ (หน้าจอ) */}
       <div className="no-print flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-xs text-slate-500">
         {Object.entries(STAFF_TYPE_COLORS).map(([type, color]) => (
           <span key={type} className="inline-flex items-center gap-1.5">
@@ -280,14 +649,34 @@ export function FlowchartView({
         </span>
       </div>
 
+      {/* หัวเอกสารและคำอธิบายสัญลักษณ์ (แสดงเฉพาะตอนพิมพ์ / PDF) */}
+      <div className="hidden print:block pb-2 mb-1 border-b border-slate-300">
+        <div className="flex items-baseline justify-between gap-4">
+          <div>
+            <h1 className="font-heading text-base font-bold text-slate-900">{printTitle}</h1>
+            <p className="text-[11px] text-slate-600 mt-0.5">{printSubtitle}</p>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[10px] text-slate-600">
+            {Object.entries(STAFF_TYPE_COLORS).map(([type, color]) => (
+              <span key={type} className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+                {type}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* ผืนผ้าใบ */}
       <div
         ref={canvasRef}
-        className="flow-canvas bg-white border border-slate-200/85 rounded-2xl overflow-auto subtle-scrollbar shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-14px_rgba(15,23,42,0.08)] max-h-[calc(100vh-15rem)] min-h-[420px]"
+        className="flow-canvas flow-print-area bg-white border border-slate-200/85 rounded-2xl overflow-auto subtle-scrollbar shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-14px_rgba(15,23,42,0.08)] max-h-[calc(100vh-15rem)] min-h-[420px]"
       >
-        <div ref={contentRef} className="otree p-6 sm:p-10 w-max mx-auto" style={{ zoom }}>
+        <div ref={contentRef} className="otree flow-print-tree p-6 sm:p-10 w-max mx-auto" style={{ zoom }}>
           {staff.length === 0 ? (
             <div className="py-16 px-10 text-center text-sm text-slate-500">ยังไม่มีรายชื่อในระบบ</div>
+          ) : isSingleDivision && focusedRow ? (
+            <div className="flex flex-col items-center">{renderDivisionBranch(focusedRow)}</div>
           ) : (
             <div className="flex flex-col items-center">
               {/* ราก */}
@@ -307,48 +696,9 @@ export function FlowchartView({
               <span className="otree-down" aria-hidden="true" />
 
               <div className="otree-children">
-                {visibleRows.map((row) => {
-                  const { div, members, sections, direct } = row;
-                  const hasSections = sections.length > 0;
-                  return (
-                    <div key={div.id} className="otree-node" style={accentStyle(div.num)}>
-                      {divisionCard(row)}
+                {visibleRows.map((row) => renderDivisionBranch(row))}
 
-                      {hasSections ? (
-                        <>
-                          <span className="otree-down" aria-hidden="true" />
-                          <div className="otree-children">
-                            {direct.length > 0 && (
-                              <div className="otree-node">
-                                <div className="otree-subcard w-[232px] rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-center">
-                                  <div className="font-heading text-[12px] font-semibold text-slate-700">สังกัดกลุ่มงานโดยตรง</div>
-                                  <div className="text-[11.5px] text-slate-500 tabular-nums">{direct.length} คน</div>
-                                </div>
-                                <Chain members={direct} leadersOnly={leadersOnly} onOpen={onOpenStaff} />
-                              </div>
-                            )}
-                            {sections.map(({ sec, members: secMembers }) => (
-                              <div key={sec.id} className="otree-node">
-                                <div className="otree-subcard w-[232px] rounded-xl border border-slate-200 bg-white overflow-hidden text-center shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-                                  <span className="flow-section-bar block" />
-                                  <div className="px-3 py-2">
-                                    <div className="font-heading text-[12px] font-semibold leading-snug text-slate-800">{sec.name}</div>
-                                    <div className="text-[11.5px] text-slate-500 tabular-nums">{secMembers.length} คน</div>
-                                  </div>
-                                </div>
-                                <Chain members={secMembers} leadersOnly={leadersOnly} onOpen={onOpenStaff} />
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      ) : (
-                        <Chain members={members} leadersOnly={leadersOnly} onOpen={onOpenStaff} />
-                      )}
-                    </div>
-                  );
-                })}
-
-                {pool.length > 0 && (
+                {showPendingBranch && (
                   <div className="otree-node" style={{ '--accent': '#d97706' } as CSSProperties}>
                     <button
                       type="button"
@@ -360,8 +710,12 @@ export function FlowchartView({
                         <Hourglass className="w-4 h-4" aria-hidden="true" />
                       </span>
                       <span>
-                        <span className="block font-heading text-[12.5px] font-bold text-slate-900">รายชื่อรอจัดสรร</span>
-                        <span className="block text-[11.5px] font-heading font-semibold text-amber-700 tabular-nums">{pool.length} คน</span>
+                        <span className="block font-heading text-[12.5px] font-bold text-slate-900">
+                          รายชื่อรอจัดสรร
+                        </span>
+                        <span className="block text-[11.5px] font-heading font-semibold text-amber-700 tabular-nums">
+                          {pool.length} คน
+                        </span>
                       </span>
                     </button>
                     <Chain members={pool} leadersOnly={false} onOpen={onOpenStaff} limit={6} />
