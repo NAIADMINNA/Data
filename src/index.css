@@ -27,8 +27,250 @@
   background-color: var(--app-bg);
 }
 
+/* พื้นหลังหน้าแอป: แสงฟุ้งสองมุม + ลายจุดบาง ๆ ให้หน้าจอมีมิติ ไม่โล่งแบน */
 .app-glow {
-  background-image: radial-gradient(ellipse at top, var(--app-glow), transparent 52%);
+  background-image:
+    radial-gradient(900px 420px at 6% -8%, rgba(37, 99, 235, 0.11), transparent 62%),
+    radial-gradient(760px 380px at 98% -6%, rgba(6, 182, 212, 0.1), transparent 62%),
+    radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: auto, auto, 22px 22px;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+html.dark .app-glow {
+  background-image:
+    radial-gradient(900px 420px at 6% -8%, rgba(79, 127, 224, 0.16), transparent 62%),
+    radial-gradient(760px 380px at 98% -6%, rgba(6, 182, 212, 0.1), transparent 62%),
+    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+}
+
+/* ---------- ตัวตนของแบรนด์ ----------
+   ใช้สี hex ตรง ๆ (ไม่ใช้ text-white/bg-white ของ Tailwind) เพราะโหมดมืดกลับด้านตัวแปร
+   white เป็นสีเข้ม ถ้าใช้ตัวแปรเดิมตัวหนังสือบนพื้นไล่สีจะมองไม่เห็น */
+.brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #06b6d4 120%);
+  box-shadow:
+    0 6px 16px -6px rgba(37, 99, 235, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* แถบสถานะบนสุด (hero) */
+.hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  color: #ffffff;
+  border-radius: 22px;
+  background:
+    radial-gradient(520px 260px at 92% -20%, rgba(34, 211, 238, 0.45), transparent 70%),
+    radial-gradient(420px 260px at 0% 120%, rgba(99, 102, 241, 0.5), transparent 70%),
+    linear-gradient(120deg, #172554 0%, #1d4ed8 58%, #0e7490 130%);
+  box-shadow:
+    0 18px 40px -22px rgba(29, 78, 216, 0.65),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(100deg, transparent 20%, #000 100%);
+  mask-image: linear-gradient(100deg, transparent 20%, #000 100%);
+}
+html.dark .hero {
+  box-shadow:
+    0 18px 40px -22px rgba(0, 0, 0, 0.8),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+.hero-eyebrow {
+  color: rgba(255, 255, 255, 0.78);
+}
+.hero-muted {
+  color: rgba(255, 255, 255, 0.8);
+}
+.hero-chip {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 16px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.hero-chip:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: translateY(-1px);
+}
+.hero-track {
+  height: 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.hero-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #a5f3fc, #ffffff);
+  box-shadow: 0 0 14px rgba(165, 243, 252, 0.8);
+  transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hero-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+.hero-btn:active {
+  transform: scale(0.97);
+}
+.hero-btn-solid {
+  background: #ffffff;
+  color: #1e3a8a;
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.5);
+}
+.hero-btn-solid:hover {
+  background: #eff6ff;
+}
+.hero-btn-ghost {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.hero-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* อวาตาร์ตัวอักษรย่อ สีตามประเภทบุคลากร (ส่งสีมาทาง --c) */
+.avatar {
+  --c: #64748b;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-family: 'Prompt', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  color: color-mix(in srgb, var(--c) 88%, #000);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, transparent);
+  user-select: none;
+}
+.avatar-leader {
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 70%, #000));
+  box-shadow: 0 3px 8px -2px color-mix(in srgb, var(--c) 60%, transparent);
+}
+html.dark .avatar {
+  color: color-mix(in srgb, var(--c) 60%, #fff);
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent);
+}
+html.dark .avatar-leader {
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 65%, #000));
+  box-shadow: 0 3px 8px -2px color-mix(in srgb, var(--c) 55%, transparent);
+}
+
+/* สีประจำกลุ่มงาน (ส่งสีมาทาง --accent) */
+.division-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-family: 'Prompt', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.18s ease;
+}
+.division-badge-filled {
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--accent, #2563eb), var(--accent-2, #1e40af));
+  box-shadow:
+    0 6px 14px -6px color-mix(in srgb, var(--accent, #2563eb) 80%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.division-badge-soft {
+  color: color-mix(in srgb, var(--accent, #2563eb) 85%, #000);
+  background: color-mix(in srgb, var(--accent, #2563eb) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #2563eb) 26%, transparent);
+}
+html.dark .division-badge-soft {
+  color: color-mix(in srgb, var(--accent, #2563eb) 55%, #fff);
+}
+.division-head {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent, #2563eb) 9%, transparent), transparent 62%);
+}
+section:hover > div > .division-head .division-badge,
+section:hover > .division-head .division-badge {
+  transform: scale(1.05) rotate(-2deg);
+}
+
+/* การ์ดทั่วไป: ยกตัวเล็กน้อยเมื่อชี้ */
+.card-lift {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.card-lift:hover {
+  transform: translateY(-1px);
+}
+
+/* ป้ายตัวเลขเตือนบนเมนู */
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  box-shadow: 0 2px 6px -1px rgba(234, 88, 12, 0.5);
+}
+
+/* เส้นไล่สีใต้แถบเมนู */
+.header-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.55) 25%, rgba(6, 182, 212, 0.55) 75%, transparent);
+  opacity: 0.8;
+}
+
+/* โฟกัสด้วยคีย์บอร์ดให้เห็นชัดทั่วทั้งแอป */
+:where(button, a, select, input, [role='button']):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+html.dark :where(button, a, select, input, [role='button']):focus-visible {
+  outline-color: #86aaf8;
 }
 
 .subtle-scrollbar {
@@ -166,7 +408,6 @@ html.dark ::selection {
   background: #ffffff;
   color: #0f172a;
   font-family: 'Sarabun', system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
 }
 .report-paper h1,
 .report-paper h2,
@@ -177,67 +418,34 @@ html.dark ::selection {
 .report-paper table {
   border-collapse: collapse;
   width: 100%;
-  table-layout: fixed;
 }
 .report-paper th,
 .report-paper td {
   border: 1px solid #cbd5e1;
-  padding: 6px 9px;
+  padding: 5px 8px;
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.45;
   vertical-align: top;
-  word-wrap: break-word;
-  overflow-wrap: break-word;
 }
 .report-paper th {
-  background: #f1f5f9;
-  color: #1e293b;
+  background: #eef2f7;
   font-family: 'Prompt', 'Sarabun', system-ui, sans-serif;
   font-weight: 600;
-  font-size: 12px;
   text-align: left;
-  border-bottom: 1.5px solid #94a3b8;
 }
 .report-paper th.report-table-title {
   background: #ffffff;
   border: none;
-  border-bottom: 2px solid #1e3a8a;
-  padding: 2px 0 7px;
-  font-size: 13.5px;
-  color: #0f172a;
-}
-.report-paper tbody tr.report-row-alt td {
-  background: #fafbfd;
-}
-.report-paper tbody tr.report-row-head td {
-  background: #f4f7fc;
-}
-.report-paper tr.report-section-row {
-  break-after: avoid;
-  page-break-after: avoid;
-}
-.report-paper tr.report-section-row td {
-  background: #f1f5f9;
-  font-family: 'Prompt', 'Sarabun', system-ui, sans-serif;
-  font-weight: 600;
-  font-size: 12px;
-  color: #1e293b;
-  padding: 5.5px 9px;
-  border-top: 1px solid #94a3b8;
-}
-.report-paper tr.report-total-row td {
-  background: #eef2f7;
-  font-weight: 700;
-  color: #0f172a;
-  border-top: 1.5px solid #64748b;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 2px 0 6px;
+  font-size: 14px;
 }
 .report-compact th,
 .report-compact td,
 .report-paper .report-compact th,
 .report-paper .report-compact td {
-  padding: 3.5px 8px;
+  padding: 2px 8px;
   font-size: 11.5px;
-  line-height: 1.4;
 }
 .report-paper tr {
   break-inside: avoid;
@@ -296,7 +504,6 @@ html.dark ::selection {
   .report-paper {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-    zoom: 1 !important;
     width: auto !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -306,5 +513,93 @@ html.dark ::selection {
   }
   .subtle-scrollbar {
     overflow: visible !important;
+  }
+}
+
+/* ---------- แผนผัง flowchart ---------- */
+.flow-canvas {
+  --flow-line: var(--color-slate-300, #cbd5e1);
+  background-image: radial-gradient(var(--color-slate-200, #e2e8f0) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+/* ผังองค์กรแนวบนลงล่าง: เส้นเชื่อมวาดด้วย pseudo-element ของแต่ละโหนด */
+.otree {
+  --L: var(--color-slate-300, #cbd5e1);
+}
+.otree-children {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+.otree-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 10px 0;
+}
+.otree-node::before,
+.otree-node::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 28px;
+  border-top: 2px solid var(--L);
+}
+.otree-node::before { right: 50%; }
+.otree-node::after { left: 50%; border-left: 2px solid var(--L); }
+.otree-node:first-child::before { border-top: 0; }
+.otree-node:last-child::after { border-top: 0; }
+.otree-node:last-child::before { border-right: 2px solid var(--L); border-radius: 0 8px 0 0; }
+.otree-node:first-child::after { border-radius: 8px 0 0 0; }
+.otree-node:only-child::before { display: none; }
+.otree-node:only-child::after { border-top: 0; border-radius: 0; }
+.otree-down {
+  display: block;
+  width: 0;
+  height: 22px;
+  border-left: 2px solid var(--L);
+  flex-shrink: 0;
+}
+.otree-chain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.otree-person {
+  position: relative;
+}
+.otree-person + .otree-person {
+  margin-top: 12px;
+}
+.otree-person + .otree-person::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -12px;
+  height: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--accent, #2563eb) 45%, var(--L));
+}
+.flow-root-node {
+  color: #ffffff;
+  border-radius: 20px;
+  background:
+    radial-gradient(260px 160px at 100% -10%, rgba(34, 211, 238, 0.4), transparent 70%),
+    linear-gradient(130deg, #172554 0%, #1d4ed8 70%, #0e7490 130%);
+  box-shadow: 0 16px 32px -18px rgba(29, 78, 216, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.flow-root-muted {
+  color: rgba(255, 255, 255, 0.8);
+}
+.flow-section-bar {
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent, #2563eb), var(--accent-2, #1e40af));
+}
+@media print {
+  .flow-canvas {
+    overflow: visible !important;
+    max-height: none !important;
+    background-image: none !important;
   }
 }

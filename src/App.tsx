@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   BarChart3,
   Kanban,
   Moon,
@@ -18,13 +17,18 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  Hourglass,
   Loader2,
+  MapPin,
+  Network,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Trash2,
   Upload,
+  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { AppsScriptModal } from './components/AppsScriptModal';
@@ -32,6 +36,7 @@ import { BoardView } from './components/BoardView';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { DashboardView } from './components/DashboardView';
+import { FlowchartView } from './components/FlowchartView';
 import { DivisionModal } from './components/DivisionModal';
 import { ReportView } from './components/ReportView';
 import { StaffModal } from './components/StaffModal';
@@ -42,6 +47,7 @@ import {
   DIVISIONS,
   DIVISIONS_STORAGE_KEY,
   formatDivisionOptionLabel,
+  formatThaiDate,
   INITIAL_STAFF,
   STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -191,6 +197,7 @@ const VIEWS = [
   { mode: ViewMode.DASHBOARD, label: 'ภาพรวม', icon: BarChart3 },
   { mode: ViewMode.BOARD, label: 'บอร์ดจัดสรร', icon: Kanban },
   { mode: ViewMode.TABLE, label: 'ตารางรวม', icon: Table2 },
+  { mode: ViewMode.FLOWCHART, label: 'แผนผัง', icon: Network },
   { mode: ViewMode.REPORT, label: 'รายงาน', icon: FileText },
 ];
 
@@ -282,12 +289,9 @@ export default function App() {
   const pushToast = useCallback((title: string, variant: ToastMessage['variant'] = 'success') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-2), { id, title, variant }]);
-    window.setTimeout(
-      () => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      },
-      variant === 'danger' ? 5500 : 2400
-    );
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2400);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -309,7 +313,6 @@ export default function App() {
         const loaded = await loadFromAppsScript(webAppUrl);
         let title = loaded.spreadsheetTitle;
         let url = loaded.spreadsheetUrl;
-        let supportsSections = loaded.supportsSections;
 
         if (loaded.empty) {
           // Brand-new empty Google Sheet: automatically initialize with current workspace data
@@ -317,7 +320,6 @@ export default function App() {
           const saved = await saveToAppsScript(webAppUrl, divisions, staff);
           title = saved.spreadsheetTitle || title;
           url = saved.spreadsheetUrl || url;
-          supportsSections = saved.supportsSections;
         } else {
           setDivisionsList(loaded.divisions);
           setStaffList(loaded.staff);
@@ -328,7 +330,6 @@ export default function App() {
           webAppUrl,
           spreadsheetTitle: title,
           spreadsheetUrl: url,
-          supportsSections,
         });
         setSyncedRevision((prev) => Math.max(prev, editRevision));
         setEditRevision(0);
@@ -385,20 +386,13 @@ export default function App() {
                 ...prev,
                 spreadsheetTitle: result.spreadsheetTitle || prev.spreadsheetTitle,
                 spreadsheetUrl: result.spreadsheetUrl || prev.spreadsheetUrl,
-                supportsSections: result.supportsSections,
               }
             : prev
         );
         setSyncedRevision(targetRevision);
         setLastSyncedAt(formatTimeNow());
         setSyncState('saved');
-        const hasSectionsNow = divisions.some((d) => (d.sections?.length || 0) > 0);
-        if (hasSectionsNow && !result.supportsSections) {
-          pushToast(
-            'สคริปต์ Google Sheet ยังเป็นเวอร์ชันเดิม จึงยังไม่บันทึกชื่อฝ่ายย่อย กรุณากด "อัปเดตโค้ดสคริปต์"',
-            'danger'
-          );
-        } else if (showSuccessToast) {
+        if (showSuccessToast) {
           pushToast('บันทึกลง Google Sheet เรียบร้อยแล้ว', 'success');
         }
       } catch (err) {
@@ -424,11 +418,6 @@ export default function App() {
   }, [sheetConnection, editRevision, syncedRevision, performSaveToSheet]);
 
   const hasPendingSync = Boolean(sheetConnection && editRevision > syncedRevision);
-  const hasAnySections = useMemo(
-    () => divisionsList.some((d) => (d.sections?.length || 0) > 0),
-    [divisionsList]
-  );
-  const needsScriptUpgrade = Boolean(sheetConnection && !sheetConnection.supportsSections);
 
   // Warn only if a cloud save is still in flight when closing the tab
   useEffect(() => {
@@ -855,7 +844,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-app app-glow text-slate-900">
       {/* Top Bar */}
-      <header className="no-print sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-slate-200">
+      <header className="no-print sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 relative">
         <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <a
             href="#top"
@@ -864,9 +853,19 @@ export default function App() {
               resetFilters();
               setCurrentView(ViewMode.DASHBOARD);
             }}
-            className="font-heading text-base font-semibold text-slate-900 hover:text-blue-800 truncate min-w-0"
+            className="flex items-center gap-3 min-w-0 group"
           >
-            จัดสรรเจ้าหน้าที่<span className="hidden 2xl:inline">ตามกลุ่มงาน</span>
+            <span className="brand-mark transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3">
+              <Users className="w-5 h-5" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block font-heading text-[15px] font-bold text-slate-900 group-hover:text-blue-700 transition-colors truncate">
+                จัดสรรเจ้าหน้าที่
+              </span>
+              <span className="hidden sm:block text-[11px] text-slate-500 truncate">
+                ตามกลุ่มงาน · บริหารอัตรากำลัง
+              </span>
+            </span>
           </a>
 
           <nav aria-label="เมนูหลัก" className="hidden lg:flex items-center gap-1 rounded-xl bg-slate-100 p-1 shrink-0">
@@ -876,32 +875,37 @@ export default function App() {
                 type="button"
                 aria-current={currentView === mode ? 'page' : undefined}
                 onClick={() => setCurrentView(mode)}
-                className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 font-heading text-sm transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 font-heading text-sm transition-all whitespace-nowrap ${
                   currentView === mode
-                    ? 'bg-white text-blue-700 font-semibold shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-blue-700 font-semibold shadow-[0_2px_8px_-2px_rgba(37,99,235,0.35)] ring-1 ring-blue-200/70'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                 }`}
               >
                 <Icon className="w-4 h-4" />
                 {label}
+                {mode === ViewMode.BOARD && unassignedCount > 0 && (
+                  <span className="nav-badge" title={`รอจัดสรร ${unassignedCount} คน`}>
+                    {unassignedCount}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
 
           <div className="flex items-center gap-1 shrink-0">
             {[
-              { label: 'นำเข้าหลายรายชื่อ', icon: Upload, onClick: () => setIsBulkModalOpen(true) },
-              { label: 'ส่งออก CSV', icon: Download, onClick: () => handleExportCSV() },
+              { label: 'นำเข้าหลายรายชื่อ', icon: Upload, onClick: () => setIsBulkModalOpen(true), desktopOnly: true },
+              { label: 'ส่งออก CSV', icon: Download, onClick: () => handleExportCSV(), desktopOnly: true },
               { label: 'ตั้งค่า Google Sheet', icon: FileSpreadsheet, onClick: () => setIsSheetModalOpen(true) },
               { label: isDark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด', icon: isDark ? Sun : Moon, onClick: toggleTheme },
-            ].map(({ label, icon: Icon, onClick }) => (
+            ].map(({ label, icon: Icon, onClick, desktopOnly }: { label: string; icon: typeof Upload; onClick: () => void; desktopOnly?: boolean }) => (
               <button
                 key={label}
                 type="button"
                 onClick={onClick}
                 aria-label={label}
                 title={label}
-                className="p-2.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-blue-600"
+                className={`${desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'} p-2.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-blue-600`}
               >
                 <Icon className="w-[18px] h-[18px]" />
               </button>
@@ -919,10 +923,11 @@ export default function App() {
             </button>
           </div>
         </div>
+        <span className="header-line" aria-hidden="true" />
       </header>
 
       {/* แถบเมนูล่างสำหรับมือถือ */}
-      <nav aria-label="เมนูหลัก" className="no-print lg:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="เมนูหลัก" className="no-print lg:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">
         {VIEWS.map(({ mode, label, icon: Icon }) => (
           <button
             key={mode}
@@ -947,161 +952,109 @@ export default function App() {
         {/* Google Sheets Sync Strip (No Gmail Login Required) */}
         <section
           aria-label="การเชื่อมต่อฐานข้อมูล Google Sheets"
-          className={`no-print rounded-2xl border px-4 py-3 flex flex-col gap-2.5 transition-colors ${
+          className={`no-print rounded-2xl border px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
             sheetConnection
               ? syncState === 'error'
                 ? 'bg-red-50/85 border-red-200/90'
-                : needsScriptUpgrade
-                  ? 'bg-white border-amber-300/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
-                  : 'bg-white border-slate-200/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
-              : 'bg-emerald-50/60 border-emerald-200/80'
+                : 'bg-white border-slate-200/85 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+              : 'bg-gradient-to-r from-emerald-50/80 via-white to-white border-dashed border-emerald-300/80'
           }`}
         >
           {sheetConnection ? (
             <>
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <button
-                      type="button"
-                      onClick={() => setIsSheetModalOpen(true)}
-                      className="font-heading text-sm font-semibold text-slate-900 hover:text-blue-700 truncate text-left"
-                      title="คลิกเพื่อตั้งค่าหรือคัดลอกลิงก์แชร์ทีมงาน"
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => setIsSheetModalOpen(true)}
+                    className="font-heading text-sm font-semibold text-slate-900 hover:text-blue-700 truncate text-left"
+                    title="คลิกเพื่อตั้งค่าหรือคัดลอกลิงก์แชร์ทีมงาน"
+                  >
+                    {sheetConnection.spreadsheetTitle}
+                  </button>
+                  {sheetConnection.spreadsheetUrl && (
+                    <a
+                      href={sheetConnection.spreadsheetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="เปิด Google Sheet"
+                      title="เปิด Google Sheet"
+                      className="text-slate-400 hover:text-emerald-700 transition-colors shrink-0"
                     >
-                      {sheetConnection.spreadsheetTitle}
-                    </button>
-                    {sheetConnection.spreadsheetUrl && (
-                      <a
-                        href={sheetConnection.spreadsheetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="เปิด Google Sheet"
-                        title="เปิด Google Sheet"
-                        className="text-slate-400 hover:text-emerald-700 transition-colors shrink-0"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
-
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                    {syncState === 'loading' ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
-                        <span>กำลังดึงข้อมูลจาก Google Sheet...</span>
-                      </>
-                    ) : syncState === 'saving' || hasPendingSync ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 text-emerald-700 animate-spin" />
-                        <span className="text-emerald-800 font-medium">
-                          กำลังบันทึกอัตโนมัติลง Google Sheet...
-                        </span>
-                      </>
-                    ) : syncState === 'error' ? (
-                      <>
-                        <AlertCircle className="w-3.5 h-3.5 text-red-600" />
-                        <span className="text-red-700 font-medium">
-                          {syncError || 'ซิงค์ไม่สำเร็จ'}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>
-                          บันทึกอัตโนมัติลง Google Sheet แล้ว
-                          {lastSyncedAt ? ` (${lastSyncedAt} น.)` : ''}
-                        </span>
-                      </>
-                    )}
-                  </span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                  {syncState === 'loading' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+                      <span>กำลังดึงข้อมูลจาก Google Sheet...</span>
+                    </>
+                  ) : syncState === 'saving' || hasPendingSync ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 text-emerald-700 animate-spin" />
+                      <span className="text-emerald-800 font-medium">
+                        กำลังบันทึกอัตโนมัติลง Google Sheet...
+                      </span>
+                    </>
+                  ) : syncState === 'error' ? (
+                    <>
+                      <AlertCircle className="w-3.5 h-3.5 text-red-600" />
+                      <span className="text-red-700 font-medium">
+                        {syncError || 'ซิงค์ไม่สำเร็จ'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>
+                        บันทึกอัตโนมัติลง Google Sheet แล้ว
+                        {lastSyncedAt ? ` (${lastSyncedAt} น.)` : ''}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(syncState === 'error' || hasPendingSync) && (
                   <button
                     type="button"
                     onClick={handleManualSaveNow}
                     disabled={syncState === 'saving' || syncState === 'loading'}
-                    title="ส่งข้อมูลกลุ่มงาน ฝ่ายย่อย และรายชื่อทั้งหมดบันทึกลง Google Sheet ทันที"
-                    className={`inline-flex items-center gap-1.5 text-xs font-heading font-medium px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${
-                      syncState === 'error' || hasPendingSync
-                        ? 'text-white bg-emerald-700 hover:bg-emerald-800 shadow-xs'
-                        : 'text-emerald-800 bg-emerald-50/85 hover:bg-emerald-100/90 border border-emerald-200/90'
-                    }`}
+                    className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-white bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
                   >
-                    {syncState === 'saving' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <CloudUpload className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {syncState === 'saving'
-                        ? 'กำลังบันทึก...'
-                        : syncState === 'error' || hasPendingSync
-                          ? 'บันทึกตอนนี้'
-                          : 'บันทึกลง Sheet'}
-                    </span>
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    <span>บันทึกตอนนี้</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleManualRefresh}
-                    disabled={syncState === 'loading' || syncState === 'saving'}
-                    className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${syncState === 'loading' ? 'animate-spin' : ''}`}
-                    />
-                    <span>ดึงข้อมูลล่าสุด</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsSheetModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50/60 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors"
-                  >
-                    <span>ตั้งค่า / แชร์ลิงก์</span>
-                  </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleManualRefresh}
+                  disabled={syncState === 'loading' || syncState === 'saving'}
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncState === 'loading' ? 'animate-spin' : ''}`} />
+                  <span>ดึงข้อมูลล่าสุด</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSheetModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-medium text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50/60 border border-slate-200/90 px-3 py-1.5 rounded-lg transition-colors"
+                >
+                  <span>ตั้งค่า / แชร์ลิงก์</span>
+                </button>
               </div>
-
-              {needsScriptUpgrade && (
-                <div className="rounded-xl bg-amber-50/90 border border-amber-200/90 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-start gap-2 text-xs text-amber-950 leading-relaxed min-w-0">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <span>
-                      {hasAnySections ? (
-                        <>
-                          <strong className="font-heading font-semibold">
-                            สคริปต์ใน Google Sheet ยังเป็นเวอร์ชันเดิม
-                          </strong>{' '}
-                          — ชื่อฝ่ายย่อยที่เพิ่มไว้จะยังไม่ถูกบันทึกลงชีตจนกว่าจะวางโค้ด Apps Script
-                          เวอร์ชันใหม่ทับของเดิมแล้ว Deploy เป็นเวอร์ชันใหม่ (จากนั้นกดปุ่ม
-                          &ldquo;บันทึกลง Sheet&rdquo;)
-                        </>
-                      ) : (
-                        <>
-                          <strong className="font-heading font-semibold">
-                            สคริปต์ Google Sheet ยังเป็นเวอร์ชันเดิม
-                          </strong>{' '}
-                          — หากต้องการเพิ่มและบันทึก &ldquo;ฝ่ายย่อย&rdquo; ภายใต้กลุ่มงาน
-                          กรุณาอัปเดตโค้ด Apps Script เป็นเวอร์ชันล่าสุด (ใช้ไฟล์ชีตเดิมได้ทันที)
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsSheetModalOpen(true)}
-                    className="inline-flex items-center justify-center gap-1.5 text-xs font-heading font-semibold text-amber-950 bg-amber-200/80 hover:bg-amber-300/85 px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>อัปเดตโค้ดสคริปต์</span>
-                  </button>
-                </div>
-              )}
             </>
           ) : (
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <>
               <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-slate-700">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
+                <span className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                </span>
                 <span>
                   <strong className="font-heading font-semibold text-slate-900">
                     พร้อมเชื่อมต่อ Google Sheet แบบไม่ต้องล็อกอิน Gmail
@@ -1117,88 +1070,86 @@ export default function App() {
                 <FileSpreadsheet className="w-4 h-4" />
                 <span>ตั้งค่าเชื่อมต่อ Google Sheet</span>
               </button>
-            </div>
+            </>
           )}
         </section>
 
         {(currentView === ViewMode.BOARD || currentView === ViewMode.TABLE) && (
         <>
-        {/* Executive Overview Strip */}
-        <section
-          aria-label="ภาพรวมการจัดสรรอัตรากำลัง"
-          className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-12px_rgba(15,23,42,0.07)] overflow-hidden"
-        >
-          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/75">
-            <div className="px-5 py-3.5">
-              <div className="text-xs font-heading font-medium text-slate-500">
-                อัตรากำลังทั้งหมด
+        {/* Hero: ภาพรวมการจัดสรร */}
+        <section aria-label="ภาพรวมการจัดสรรอัตรากำลัง" className="hero animate-rise-in">
+          <div className="px-5 sm:px-7 py-6 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:items-center">
+            <div className="min-w-0">
+              <div className="hero-eyebrow text-xs font-heading font-medium">
+                {formatThaiDate()}
               </div>
-              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                <span className="font-heading text-2xl font-bold tracking-tight text-slate-900">
-                  {staffList.length}
-                </span>
-                <span className="text-xs text-slate-500">คน</span>
-              </div>
-              <div className="mt-0.5 text-xs text-slate-400 tabular-nums">
-                รองรับ {regularDivisionCount} กลุ่มงานในสังกัด
-              </div>
-            </div>
-
-            <div className="px-5 py-3.5">
-              <div className="text-xs font-heading font-medium text-slate-500">
-                จัดสรรเข้ากลุ่มงานแล้ว
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                <span className="font-heading text-2xl font-bold tracking-tight text-blue-700">
-                  {assignedCount}
-                </span>
-                <span className="text-xs text-slate-500">คน</span>
-              </div>
-              <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                คิดเป็น {assignmentPercent}% ของทั้งหมด
-              </div>
-            </div>
-
-            <div className="px-5 py-3.5">
-              <div className="text-xs font-heading font-medium text-slate-500">
-                รอจัดสรรกลุ่มงาน
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                <span
-                  className={`font-heading text-2xl font-bold tracking-tight ${
-                    unassignedCount > 0 ? 'text-amber-700' : 'text-emerald-700'
-                  }`}
-                >
-                  {unassignedCount}
-                </span>
-                <span className="text-xs text-slate-500">คน</span>
-              </div>
-              <div className="mt-0.5 text-xs text-slate-400">
+              <h1 className="mt-1 font-heading text-2xl sm:text-[28px] font-bold leading-tight tracking-tight">
+                {unassignedCount > 0 ? 'จัดสรรเจ้าหน้าที่เข้ากลุ่มงาน' : 'จัดสรรครบทุกรายชื่อแล้ว'}
+              </h1>
+              <p className="hero-muted mt-1.5 text-sm leading-relaxed">
                 {unassignedCount > 0
-                  ? 'เลือกหรือลากวางเข้ากลุ่มงานทางขวา'
-                  : 'จัดสรรครบทุกรายชื่อแล้ว'}
+                  ? `เหลือรอจัดสรรอีก ${unassignedCount} คน · ลากรายชื่อไปวางในกลุ่มงาน หรือกดเลือกกลุ่มงานจากแถวได้เลย`
+                  : 'ทุกคนมีสังกัดแล้ว · ตรวจสอบภาพรวมหรือออกรายงานได้ที่เมนูด้านบน'}
+              </p>
+
+              <div className="mt-4 max-w-xl">
+                <div className="flex items-baseline justify-between gap-3 text-xs hero-muted tabular-nums">
+                  <span>ความคืบหน้าการจัดสรร</span>
+                  <span className="font-heading text-lg font-bold" style={{ color: '#ffffff' }}>
+                    {assignmentPercent}%
+                  </span>
+                </div>
+                <div
+                  className="hero-track mt-1.5"
+                  role="progressbar"
+                  aria-valuenow={assignmentPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="ความคืบหน้าการจัดสรร"
+                >
+                  <div className="hero-fill" style={{ width: `${Math.max(assignmentPercent, 2)}%` }} />
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddModal(filterDivision !== 'ALL' ? filterDivision : 'unassigned')}
+                  className="hero-btn hero-btn-solid"
+                >
+                  <Plus className="w-4 h-4" />
+                  เพิ่มเจ้าหน้าที่
+                </button>
+                <button type="button" onClick={() => setIsBulkModalOpen(true)} className="hero-btn hero-btn-ghost">
+                  <Upload className="w-4 h-4" />
+                  นำเข้าหลายรายชื่อ
+                </button>
+                <button type="button" onClick={() => setCurrentView(ViewMode.REPORT)} className="hero-btn hero-btn-ghost">
+                  <FileText className="w-4 h-4" />
+                  ดูรายงาน
+                </button>
               </div>
             </div>
 
-            <div className="px-5 py-3.5">
-              <div className="text-xs font-heading font-medium text-slate-500">
-                ปฏิบัติงานที่อื่น
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-                <span
-                  className={`font-heading text-2xl font-bold tracking-tight ${
-                    offsiteCount > 0 ? 'text-amber-700' : 'text-slate-700'
-                  }`}
-                >
-                  {offsiteCount}
-                </span>
-                <span className="text-xs text-slate-500">คน</span>
-              </div>
-              <div className="mt-0.5 text-xs text-slate-400">
-                {offsiteCount > 0
-                  ? 'สังกัดกลุ่มแล้วแต่ปฏิบัติงานนอกพื้นที่'
-                  : 'ปฏิบัติงานตามสังกัดครบทุกคน'}
-              </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { label: 'อัตรากำลังทั้งหมด', value: staffList.length, note: `${regularDivisionCount} กลุ่มงานในสังกัด`, icon: Users },
+                { label: 'จัดสรรแล้ว', value: assignedCount, note: `${assignmentPercent}% ของทั้งหมด`, icon: UserCheck },
+                { label: 'รอจัดสรร', value: unassignedCount, note: unassignedCount > 0 ? 'ยังไม่มีสังกัด' : 'ครบทุกรายชื่อ', icon: Hourglass },
+                { label: 'ปฏิบัติงานที่อื่น', value: offsiteCount, note: offsiteCount > 0 ? 'สังกัดกลุ่มแต่ทำงานนอกพื้นที่' : 'ตามสังกัดครบทุกคน', icon: MapPin },
+              ].map(({ label, value, note, icon: Icon }) => (
+                <div key={label} className="hero-chip px-4 py-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="hero-muted text-xs font-heading font-medium">{label}</span>
+                    <Icon className="w-4 h-4 opacity-80" aria-hidden="true" />
+                  </div>
+                  <div className="mt-1 flex items-baseline gap-1.5 tabular-nums">
+                    <span className="font-heading text-3xl font-bold tracking-tight">{value}</span>
+                    <span className="hero-muted text-xs">คน</span>
+                  </div>
+                  <div className="hero-muted mt-0.5 text-[11.5px] truncate">{note}</div>
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -1329,6 +1280,23 @@ export default function App() {
             }}
             onOpenStaff={handleOpenEditModal}
           />
+        ) : currentView === ViewMode.FLOWCHART ? (
+          <FlowchartView
+            divisions={divisionsList}
+            staff={staffList}
+            onOpenDivision={(divId) => {
+              setSearchQuery('');
+              setFilterDivision(divId);
+              setCurrentView(ViewMode.BOARD);
+              window.scrollTo({ top: 0 });
+            }}
+            onOpenPending={() => {
+              resetFilters();
+              setCurrentView(ViewMode.BOARD);
+              window.scrollTo({ top: 0 });
+            }}
+            onOpenStaff={handleOpenEditModal}
+          />
         ) : currentView === ViewMode.REPORT ? (
           <ReportView divisions={divisionsList} staff={staffList} onExportCsv={handleExportCSV} />
         ) : currentView === ViewMode.BOARD ? (
@@ -1367,11 +1335,9 @@ export default function App() {
         isOpen={isSheetModalOpen}
         connection={sheetConnection}
         isBusy={syncState === 'loading' || syncState === 'saving'}
-        needsScriptUpgrade={needsScriptUpgrade}
         errorMessage={syncError}
         onClose={() => setIsSheetModalOpen(false)}
         onConnect={(url) => void connectAndLoadSheet(url, true)}
-        onSaveNow={() => void handleManualSaveNow()}
         onDisconnect={handleDisconnectSheet}
       />
 

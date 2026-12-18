@@ -28,6 +28,7 @@ export enum ViewMode {
   BOARD = 'board',
   TABLE = 'table',
   DASHBOARD = 'dashboard',
+  FLOWCHART = 'flowchart',
   REPORT = 'report',
 }
 
