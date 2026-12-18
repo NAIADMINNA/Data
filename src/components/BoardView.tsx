@@ -27,8 +27,54 @@ import {
   formatDivisionOptionLabel,
   getLeadershipRank,
   getStaffTypeColor,
+  getThaiInitial,
 } from '../constants/divisions';
 import { Division, LeadershipRole, StaffMember, SubSection } from '../types';
+
+/** สีประจำกลุ่มงาน วนตามเลขกลุ่ม ให้แต่ละการ์ดจำง่ายและแยกกันได้ในพริบตา */
+const DIVISION_ACCENTS: Array<[string, string]> = [
+  ['#2563eb', '#1e40af'],
+  ['#0d9488', '#115e59'],
+  ['#7c3aed', '#5b21b6'],
+  ['#db2777', '#9d174d'],
+  ['#ea580c', '#9a3412'],
+  ['#0891b2', '#155e75'],
+  ['#4f46e5', '#3730a3'],
+  ['#16a34a', '#166534'],
+];
+
+export function accentStyle(num: string): React.CSSProperties {
+  const n = Math.max(1, parseInt(num, 10) || 1);
+  const [a, b] = DIVISION_ACCENTS[(n - 1) % DIVISION_ACCENTS.length];
+  return { '--accent': a, '--accent-2': b } as React.CSSProperties;
+}
+
+function StaffAvatar({ person }: { person: StaffMember }) {
+  const isLeader = Boolean(person.leadershipRole);
+  return (
+    <span
+      className={`avatar ${isLeader ? 'avatar-leader' : ''}`}
+      style={{ '--c': getStaffTypeColor(person.staffType) } as React.CSSProperties}
+      aria-hidden="true"
+    >
+      {getThaiInitial(person.name)}
+    </span>
+  );
+}
+
+function StaffTypeLabel({ staffType }: { staffType?: string }) {
+  if (!staffType) return <span className="text-slate-400">-</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        className="w-1.5 h-1.5 rounded-full shrink-0"
+        style={{ backgroundColor: getStaffTypeColor(staffType) }}
+        aria-hidden="true"
+      />
+      {staffType}
+    </span>
+  );
+}
 
 interface BoardViewProps {
   divisions: Division[];
@@ -401,14 +447,10 @@ export function BoardView({
    * - Compact 2-column card (`isCompactCard`): airy 2-line layout with generous room for Thai names & roles
    * - Move / Leadership controls expand cleanly on-demand via the "ย้าย/บทบาท" button, eliminating form-input fatigue.
    */
-  const renderAssignedMemberList = (
-    members: StaffMember[],
-    isCompactCard: boolean,
-    isDivisionHeadStrip = false
-  ) => (
+  const renderAssignedMemberList = (members: StaffMember[], isCompactCard: boolean) => (
     <div className="bg-white">
       {/* Subtle aligned column header in full-row layout */}
-      {!isCompactCard && !isDivisionHeadStrip && (
+      {!isCompactCard && (
         <div className="hidden sm:grid sm:grid-cols-[3rem_minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,0.68fr)_auto] gap-x-3 items-center px-4 sm:px-5 py-2 bg-slate-50/70 border-b border-slate-100 text-[11px] font-heading font-medium text-slate-400">
           <div className="text-right tabular-nums">ลำดับ</div>
           <div>ชื่อ-สกุล</div>
@@ -463,24 +505,17 @@ export function BoardView({
                       className="w-3.5 h-3.5 text-slate-300 opacity-60 group-hover:opacity-100 group-hover:text-blue-600 shrink-0 transition-opacity"
                       aria-hidden="true"
                     />
-                    {isDivisionHeadStrip ? (
-                      <span className="min-w-[1.5rem] flex justify-end">
-                        <Crown className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
-                      </span>
-                    ) : (
-                      <span className="min-w-[1.5rem] text-right font-medium">{idx + 1}.</span>
-                    )}
+                    <span className="min-w-[1.5rem] text-right font-medium">{idx + 1}.</span>
                   </div>
 
                   {/* Col 2: Name + Leadership + Offsite */}
                   <div className="min-w-0 flex items-start justify-between gap-2 sm:block">
-                    <div className="min-w-0 flex items-baseline gap-2 sm:block">
-                      {!isDivisionHeadStrip && (
-                        <span className="sm:hidden text-xs text-slate-400 tabular-nums shrink-0">
-                          {idx + 1}.
-                        </span>
-                      )}
-                      <div className="min-w-0">
+                    <div className="min-w-0 flex items-start gap-2.5">
+                      <span className="sm:hidden text-xs text-slate-400 tabular-nums shrink-0 mt-2">
+                        {idx + 1}.
+                      </span>
+                      <StaffAvatar person={person} />
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <span className="text-[14.5px] font-semibold text-slate-900 leading-snug">
                             {person.name}
@@ -536,7 +571,7 @@ export function BoardView({
 
                   {/* Col 4: Staff Type */}
                   <div className="hidden sm:block min-w-0 text-xs text-slate-500 leading-snug">
-                    {person.staffType || <span className="text-slate-400">-</span>}
+                    <StaffTypeLabel staffType={person.staffType} />
                   </div>
 
                   {/* Col 5: Desktop Actions */}
@@ -558,19 +593,11 @@ export function BoardView({
                           className="w-3.5 h-3.5 text-slate-300 opacity-60 group-hover:opacity-100 group-hover:text-blue-600 transition-opacity"
                           aria-hidden="true"
                         />
-                        {isDivisionHeadStrip ? (
-                          <span className="min-w-[1.25rem] flex justify-end">
-                            <Crown
-                              className="w-3.5 h-3.5 text-blue-600 shrink-0"
-                              aria-hidden="true"
-                            />
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400 tabular-nums min-w-[1.25rem] text-right">
-                            {idx + 1}.
-                          </span>
-                        )}
+                        <span className="text-xs text-slate-400 tabular-nums min-w-[1.25rem] text-right">
+                          {idx + 1}.
+                        </span>
                       </div>
+                      <StaffAvatar person={person} />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                           <span className="text-[14px] font-semibold text-slate-900 leading-snug">
@@ -1084,6 +1111,7 @@ export function BoardView({
                                 {idx + 1}.
                               </span>
                             </div>
+                            <StaffAvatar person={person} />
                             <div className="min-w-0 flex-1">
                               <div className="text-[14px] font-semibold text-slate-900 leading-snug">
                                 {person.name}
@@ -1431,12 +1459,6 @@ export function BoardView({
                   const directMembers = hasSections
                     ? members.filter((m) => !m.sectionId || !validSectionIdSet.has(m.sectionId))
                     : members;
-                  const directGroupHeads = hasSections
-                    ? directMembers.filter((m) => m.leadershipRole === 'หัวหน้ากลุ่ม')
-                    : [];
-                  const directRegularMembers = hasSections
-                    ? directMembers.filter((m) => m.leadershipRole !== 'หัวหน้ากลุ่ม')
-                    : directMembers;
                   const directSectionKey = `${div.id}::__direct__`;
                   const isDirectCollapsed =
                     Boolean(collapsedSectionKeys[directSectionKey]) && !isDropTarget;
@@ -1481,18 +1503,17 @@ export function BoardView({
 
                       {/* Division Header */}
                       <div
-                        className={`px-4 sm:px-5 py-4 flex items-start justify-between gap-3 ${
+                        style={accentStyle(div.num)}
+                        className={`division-head px-4 sm:px-5 py-4 flex items-start justify-between gap-3 ${
                           hasMembers
-                            ? 'bg-gradient-to-r from-blue-50/65 via-slate-50/45 to-white border-b border-slate-200/85'
-                            : 'bg-slate-50/60 border-b border-slate-200/70'
+                            ? 'border-b border-slate-200/85'
+                            : 'border-b border-slate-200/70'
                         }`}
                       >
                         <div className="flex items-start gap-3.5 min-w-0 flex-1">
                           <span
-                            className={`w-10 h-10 rounded-xl font-heading text-sm font-bold tabular-nums flex items-center justify-center shrink-0 mt-0.5 transition-transform duration-150 ${
-                              hasMembers
-                                ? 'bg-gradient-to-br from-blue-600 to-blue-800 text-white shadow-[0_4px_12px_-2px_rgba(29,78,216,0.36)]'
-                                : 'bg-slate-100 text-slate-600 border border-slate-200/90'
+                            className={`division-badge mt-0.5 ${
+                              hasMembers ? 'division-badge-filled' : 'division-badge-soft'
                             }`}
                           >
                             {paddedNum}
@@ -1680,13 +1701,7 @@ export function BoardView({
                       ) : hasSections ? (
                         /* Division WITH Sub-sections (Clean Single-Elevation Flat Sections) */
                         <div className="divide-y divide-slate-200/85 bg-white flex-1">
-                          {directGroupHeads.length > 0 && (
-                            <div>
-                              {renderAssignedMemberList(directGroupHeads, isCompactCard, true)}
-                            </div>
-                          )}
-
-                          {directRegularMembers.length > 0 && (
+                          {directMembers.length > 0 && (
                             <div>
                               <div className="px-4 sm:px-5 py-2.5 bg-slate-50/80 border-b border-slate-200/75 flex items-center justify-between gap-2.5">
                                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1701,7 +1716,7 @@ export function BoardView({
                                       ·
                                     </span>
                                     <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
-                                      {directRegularMembers.length} คน
+                                      {directMembers.length} คน
                                     </span>
                                   </div>
                                 </div>
@@ -1726,7 +1741,7 @@ export function BoardView({
                               {isDirectCollapsed ? (
                                 <div className="px-4 sm:px-5 py-2.5 text-xs text-slate-500 flex items-center justify-between">
                                   <span className="pl-8">
-                                    ซ่อนรายชื่อไว้ ({directRegularMembers.length} คน)
+                                    ซ่อนรายชื่อไว้ ({directMembers.length} คน)
                                   </span>
                                   <button
                                     type="button"
@@ -1737,7 +1752,7 @@ export function BoardView({
                                   </button>
                                 </div>
                               ) : (
-                                renderAssignedMemberList(directRegularMembers, isCompactCard)
+                                renderAssignedMemberList(directMembers, isCompactCard)
                               )}
                             </div>
                           )}
