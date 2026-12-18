@@ -1,4 +1,5 @@
 import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toPng } from 'html-to-image';
 import {
   AlertTriangle,
   Crown,
@@ -6,6 +7,8 @@ import {
   EyeOff,
   FileDown,
   Hourglass,
+  ImageDown,
+  Loader2,
   MapPin,
   Maximize2,
   Network,
@@ -23,7 +26,7 @@ import {
   getThaiInitial,
   STAFF_TYPE_COLORS,
 } from '../constants/divisions';
-import { Division, StaffMember } from '../types';
+import { Division, StaffMember, ToastMessage } from '../types';
 import { accentStyle } from './BoardView';
 
 interface FlowchartViewProps {
@@ -32,6 +35,7 @@ interface FlowchartViewProps {
   onOpenDivision: (divisionId: string) => void;
   onOpenPending: () => void;
   onOpenStaff: (member: StaffMember) => void;
+  onNotify?: (message: string, variant?: ToastMessage['variant']) => void;
 }
 
 type PaperPresetKey = 'a4-landscape' | 'a4-portrait' | 'a3-landscape';
@@ -159,17 +163,19 @@ export function FlowchartView({
   onOpenDivision,
   onOpenPending,
   onOpenStaff,
+  onNotify,
 }: FlowchartViewProps) {
   const [leadersOnly, setLeadersOnly] = useState(false);
   const [hideEmpty, setHideEmpty] = useState(false);
   const [selectedDivisionId, setSelectedDivisionId] = useState<string>('ALL');
   const [zoom, setZoom] = useState(1);
 
-  // ตั้งค่าหน้ากระดาษสำหรับพิมพ์ / บันทึก PDF
+  // ตั้งค่าหน้ากระดาษสำหรับพิมพ์ / บันทึก PDF และส่งออกภาพ PNG
   const [showPrintPanel, setShowPrintPanel] = useState(false);
   const [paperPreset, setPaperPreset] = useState<PaperPresetKey>('a4-landscape');
   const [printFitMode, setPrintFitMode] = useState<PrintFitMode>('fit-page');
   const [printScale, setPrintScale] = useState(1);
+  const [isExportingPng, setIsExportingPng] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -291,6 +297,80 @@ export function FlowchartView({
         window.print();
       });
     });
+  };
+
+  const handleExportPng = async () => {
+    if (isExportingPng || staff.length === 0) return;
+    setIsExportingPng(true);
+    try {
+      // รอให้ฟอนต์ภาษาไทยพร้อมและให้หัวข้อสำหรับภาพเรนเดอร์ครบก่อนจับภาพ
+      if ('fonts' in document) {
+        await document.fonts.ready;
+      }
+      await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+      );
+
+      const content = contentRef.current;
+      if (!content) throw new Error('ไม่พบพื้นที่แผนผังสำหรับสร้างภาพ');
+
+      const prevZoom = content.style.zoom;
+      content.style.zoom = '1';
+      const naturalW = Math.ceil(content.scrollWidth);
+      const naturalH = Math.ceil(content.scrollHeight);
+      content.style.zoom = prevZoom;
+
+      if (naturalW <= 0 || naturalH <= 0) {
+        throw new Error('ไม่สามารถวัดขนาดแผนผังได้');
+      }
+
+      // คงความคมชัดระดับ 2x แต่จำกัดไม่ให้เกินขีดจำกัด Canvas ของเบราว์เซอร์
+      const maxSide = Math.max(naturalW, naturalH);
+      const sideScale = maxSide > 4500 ? 9000 / maxSide : 2;
+      const areaScale = Math.sqrt(36_000_000 / (naturalW * naturalH));
+      const pixelRatio = Math.max(1, Math.min(2, Math.floor(Math.min(sideScale, areaScale) * 10) / 10));
+
+      const isDark = document.documentElement.classList.contains('dark');
+      const backgroundColor = isDark ? '#0f172a' : '#ffffff';
+
+      const captureOptions = {
+        cacheBust: true,
+        backgroundColor,
+        width: naturalW,
+        height: naturalH,
+        pixelRatio,
+        style: {
+          zoom: '1',
+          margin: '0',
+          transform: 'none',
+        },
+      };
+
+      let dataUrl: string;
+      try {
+        dataUrl = await toPng(content, captureOptions);
+      } catch {
+        // กรณีเบราว์เซอร์บางรุ่นบล็อกการอ่านฟอนต์ข้ามโดเมน ให้สร้างภาพต่อโดยไม่สะดุด
+        dataUrl = await toPng(content, { ...captureOptions, skipFonts: true });
+      }
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const scopePart =
+        isSingleDivision && focusedRow ? `_กลุ่มงาน${focusedRow.div.num}` : '_ทั้งหน่วยงาน';
+      const leaderPart = leadersOnly ? '_เฉพาะหัวหน้า' : '';
+      const link = document.createElement('a');
+      link.download = `ผังโครงสร้าง${scopePart}${leaderPart}_${dateStamp}.png`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      onNotify?.('บันทึกภาพแผนผัง (PNG) ความละเอียดสูงเรียบร้อยแล้ว', 'success');
+    } catch {
+      onNotify?.('ไม่สามารถสร้างภาพ PNG ได้ กรุณาลองใหม่อีกครั้ง', 'danger');
+    } finally {
+      setIsExportingPng(false);
+    }
   };
 
   const preset = PAPER_PRESETS[paperPreset];
@@ -530,6 +610,21 @@ export function FlowchartView({
 
             <button
               type="button"
+              onClick={() => void handleExportPng()}
+              disabled={isExportingPng || staff.length === 0}
+              title="ดาวน์โหลดแผนผังเป็นภาพ PNG ความละเอียดสูงสำหรับวางในสไลด์หรือส่งไลน์"
+              className="inline-flex items-center gap-1.5 font-heading px-3.5 py-1.5 rounded-xl text-xs font-medium bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              {isExportingPng ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ImageDown className="w-3.5 h-3.5" />
+              )}
+              <span>{isExportingPng ? 'กำลังสร้างภาพ...' : 'บันทึกภาพ PNG'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 measurePrintScale();
                 setShowPrintPanel((v) => !v);
@@ -673,6 +768,30 @@ export function FlowchartView({
         className="flow-canvas flow-print-area bg-white border border-slate-200/85 rounded-2xl overflow-auto subtle-scrollbar shadow-[0_1px_2px_rgba(15,23,42,0.03),0_8px_24px_-14px_rgba(15,23,42,0.08)] max-h-[calc(100vh-15rem)] min-h-[420px]"
       >
         <div ref={contentRef} className="otree flow-print-tree p-6 sm:p-10 w-max mx-auto" style={{ zoom }}>
+          {/* หัวเรื่องและคำอธิบายสัญลักษณ์ที่ฝังในไฟล์ภาพ PNG อัตโนมัติขณะส่งออก */}
+          {isExportingPng && (
+            <div className="mb-7 pb-4 border-b border-slate-200 text-center">
+              <div className="font-heading text-xl font-bold text-slate-900">{printTitle}</div>
+              <div className="mt-1 text-xs text-slate-500">{printSubtitle}</div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                {Object.entries(STAFF_TYPE_COLORS).map(([type, color]) => (
+                  <span key={type} className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
+                    />
+                    {type}
+                  </span>
+                ))}
+                <span className="inline-flex items-center gap-1.5">
+                  <Crown className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                  หัวหน้ากลุ่ม / หัวหน้าฝ่าย
+                </span>
+              </div>
+            </div>
+          )}
+
           {staff.length === 0 ? (
             <div className="py-16 px-10 text-center text-sm text-slate-500">ยังไม่มีรายชื่อในระบบ</div>
           ) : isSingleDivision && focusedRow ? (

@@ -1366,6 +1366,7 @@ export default function App() {
               window.scrollTo({ top: 0 });
             }}
             onOpenStaff={handleOpenEditModal}
+            onNotify={pushToast}
           />
         ) : currentView === ViewMode.REPORT ? (
           <ReportView divisions={divisionsList} staff={staffList} onExportCsv={handleExportCSV} />
