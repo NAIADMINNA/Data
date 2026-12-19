@@ -1,6 +1,6 @@
 import { Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileText, Printer } from 'lucide-react';
-import { formatThaiDate, getLeadershipRank, STAFF_TYPE_COLORS } from '../constants/divisions';
+import { formatThaiDate, sortAssignedStaff, STAFF_TYPE_COLORS } from '../constants/divisions';
 import { Division, StaffMember } from '../types';
 
 interface ReportViewProps {
@@ -44,14 +44,7 @@ function loadSettings(): ReportSettings {
 }
 
 function sortMembers(list: StaffMember[]): StaffMember[] {
-  return list
-    .map((m, i) => ({ m, i }))
-    .sort(
-      (a, b) =>
-        getLeadershipRank(a.m.leadershipRole) - getLeadershipRank(b.m.leadershipRole) ||
-        a.i - b.i
-    )
-    .map((x) => x.m);
+  return sortAssignedStaff(list);
 }
 
 function ToggleRow({

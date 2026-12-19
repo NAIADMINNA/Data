@@ -1,6 +1,6 @@
 import { KeyboardEvent, ReactNode, useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, FileText, MapPin, TriangleAlert } from 'lucide-react';
-import { getLeadershipRank, getStaffTypeColor, STAFF_TYPE_COLORS } from '../constants/divisions';
+import { getStaffTypeColor, sortAssignedStaff, STAFF_TYPE_COLORS } from '../constants/divisions';
 import { Division, StaffMember } from '../types';
 
 interface DashboardViewProps {
@@ -115,14 +115,8 @@ export function DashboardView({
       ...Array.from(count.keys()).filter((t) => !known.includes(t)),
     ].map((label) => ({ label, value: count.get(label) || 0 }));
 
-    // เรียงช่องตามหัวหน้าก่อน แล้วตามประเภท เพื่อให้สีเดียวกันอยู่ติดกัน
-    const order = new Map(types.map((t, i) => [t.label, i]));
-    const sortSeats = (list: StaffMember[]) =>
-      [...list].sort(
-        (a, b) =>
-          getLeadershipRank(a.leadershipRole) - getLeadershipRank(b.leadershipRole) ||
-          (order.get(typeOf(a)) ?? 0) - (order.get(typeOf(b)) ?? 0)
-      );
+    // เรียงช่องตามหัวหน้าก่อน ประเภทบุคลากร และระดับตำแหน่งข้าราชการ
+    const sortSeats = (list: StaffMember[]) => sortAssignedStaff(list);
 
     const groups = regular.map((div) => {
       const members = staff.filter((s) => s.divisionId === div.id);

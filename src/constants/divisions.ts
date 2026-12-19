@@ -1,4 +1,4 @@
-import { Division, LeadershipRole } from '../types';
+import { Division, LeadershipRole, StaffMember } from '../types';
 export { INITIAL_STAFF } from '../data/initialStaff';
 
 export const STORAGE_KEY = 'doe_staff_division_assignment_v1';
@@ -42,6 +42,72 @@ export function getLeadershipRank(leadershipRole?: LeadershipRole): number {
   if (leadershipRole === 'หัวหน้ากลุ่ม') return 0;
   if (leadershipRole === 'หัวหน้าฝ่าย') return 1;
   return 2;
+}
+
+const STAFF_TYPE_SORT_ORDER: Record<string, number> = {
+  ข้าราชการ: 0,
+  พนักงานราชการ: 1,
+  พนักงานกองทุน: 2,
+  ลูกจ้างประจำ: 3,
+  ลูกจ้างชั่วคราว: 4,
+  จ้างเหมาบริการ: 5,
+};
+
+export function getStaffTypeRank(staffType?: string): number {
+  const key = (staffType || '').trim();
+  if (key in STAFF_TYPE_SORT_ORDER) {
+    return STAFF_TYPE_SORT_ORDER[key];
+  }
+  return 99;
+}
+
+/**
+ * ลำดับระดับตำแหน่งข้าราชการพลเรือน (ก.พ.) จากระดับสูงลงล่าง:
+ * บริหาร/อำนวยการ -> วิชาการ (ทรงคุณวุฒิ -> เชี่ยวชาญ -> ชำนาญการพิเศษ -> ชำนาญการ -> ปฏิบัติการ)
+ * -> ทั่วไป (ทักษะพิเศษ -> อาวุโส -> ชำนาญงาน -> ปฏิบัติงาน)
+ */
+export function getCivilServantRoleRank(role?: string): number {
+  const text = (role || '').trim();
+  if (!text) return 99;
+  if (text.includes('บริหารระดับสูง') || text.includes('อธิบดี') || text.includes('รองอธิบดี')) return 0;
+  if (text.includes('อำนวยการสูง') || text.includes('ผู้อำนวยการกอง') || text.includes('ผู้อำนวยการสำนัก')) return 1;
+  if (text.includes('อำนวยการต้น') || text.includes('ผู้อำนวยการ')) return 2;
+  if (text.includes('ทรงคุณวุฒิ')) return 3;
+  if (text.includes('เชี่ยวชาญ')) return 4;
+  if (text.includes('ชำนาญการพิเศษ')) return 5;
+  if (text.includes('ชำนาญการ')) return 6;
+  if (text.includes('ปฏิบัติการ')) return 7;
+  if (text.includes('ทักษะพิเศษ')) return 8;
+  if (text.includes('อาวุโส')) return 9;
+  if (text.includes('ชำนาญงาน')) return 10;
+  if (text.includes('ปฏิบัติงาน')) return 11;
+  return 50;
+}
+
+export function compareAssignedStaff(a: StaffMember, b: StaffMember): number {
+  const leaderDiff = getLeadershipRank(a.leadershipRole) - getLeadershipRank(b.leadershipRole);
+  if (leaderDiff !== 0) return leaderDiff;
+
+  const typeA = (a.staffType || '').trim();
+  const typeB = (b.staffType || '').trim();
+  const typeDiff = getStaffTypeRank(typeA) - getStaffTypeRank(typeB);
+  if (typeDiff !== 0) return typeDiff;
+
+  if (typeA === 'ข้าราชการ' && typeB === 'ข้าราชการ') {
+    const roleRankDiff = getCivilServantRoleRank(a.role) - getCivilServantRoleRank(b.role);
+    if (roleRankDiff !== 0) return roleRankDiff;
+    const roleNameDiff = (a.role || '').trim().localeCompare((b.role || '').trim(), 'th');
+    if (roleNameDiff !== 0) return roleNameDiff;
+  }
+
+  return 0;
+}
+
+export function sortAssignedStaff(list: StaffMember[]): StaffMember[] {
+  return list
+    .map((member, index) => ({ member, index }))
+    .sort((a, b) => compareAssignedStaff(a.member, b.member) || a.index - b.index)
+    .map((entry) => entry.member);
 }
 
 export function formatDivisionOptionLabel(div: Division, shortPool = false): string {

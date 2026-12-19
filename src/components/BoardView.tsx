@@ -25,9 +25,9 @@ import {
   decodeAssignmentTarget,
   encodeAssignmentTarget,
   formatDivisionOptionLabel,
-  getLeadershipRank,
   getStaffTypeColor,
   getThaiInitial,
+  sortAssignedStaff,
 } from '../constants/divisions';
 import { Division, LeadershipRole, StaffMember, SubSection } from '../types';
 
@@ -1421,10 +1421,7 @@ export function BoardView({
               >
                 {displayedRegularDivisions.map((div, divIdx) => {
                   const rawMembers = filteredStaff.filter((s) => s.divisionId === div.id);
-                  const members = [...rawMembers].sort(
-                    (a, b) =>
-                      getLeadershipRank(a.leadershipRole) - getLeadershipRank(b.leadershipRole)
-                  );
+                  const members = sortAssignedStaff(rawMembers);
                   const sections = div.sections || [];
                   const hasSections = sections.length > 0;
                   const hasMembers = members.length > 0;

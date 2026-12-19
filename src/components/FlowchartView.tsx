@@ -21,9 +21,9 @@ import {
 import {
   formatDivisionOptionLabel,
   formatThaiDate,
-  getLeadershipRank,
   getStaffTypeColor,
   getThaiInitial,
+  sortAssignedStaff,
   STAFF_TYPE_COLORS,
 } from '../constants/divisions';
 import { Division, StaffMember, ToastMessage } from '../types';
@@ -72,8 +72,7 @@ const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 1.4;
 const clampZoom = (n: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(n * 100) / 100));
 
-const byRank = (list: StaffMember[]) =>
-  [...list].sort((a, b) => getLeadershipRank(a.leadershipRole) - getLeadershipRank(b.leadershipRole));
+const byRank = (list: StaffMember[]) => sortAssignedStaff(list);
 
 /** กล่องบุคคล 1 คน = 1 โหนดในผัง */
 function PersonNode({ m, onOpen }: { m: StaffMember; onOpen: (m: StaffMember) => void }) {
